@@ -19,7 +19,7 @@ try {
   process.exit(0);
 }
 
-const matches = log.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g);
+const matches = log.match(/https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|app\.lhr\.life)/g);
 if (!matches || !matches.length) {
   console.log('no tunnel url in log — keeping existing panel-url.txt');
   process.exit(0);

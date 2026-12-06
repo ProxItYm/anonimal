@@ -374,6 +374,8 @@
         version: ui.version.value.trim(),
         category: ui.cat.value,
         description: ui.description.value,
+        downloadName: $('download-name') ? $('download-name').value.trim() : '',
+        logo: $('logo') ? $('logo').value.trim() : '',
       });
       return;
     }
@@ -383,6 +385,8 @@
     fd.append('version', ui.version.value.trim());
     fd.append('category', ui.cat.value);
     fd.append('description', ui.description.value);
+    fd.append('downloadName', $('download-name') ? $('download-name').value.trim() : '');
+    fd.append('logo', $('logo') ? $('logo').value.trim() : '');
     fd.append('file', file);
 
     const xhr = new XMLHttpRequest();

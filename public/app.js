@@ -92,7 +92,8 @@ const cardFor = (release, index) => {
 
   const head = make('div', 'card-head');
   const logo = make('div', 'card-logo');
-  const brand = findLogo(release.title) || findLogo(release.description);
+  const cleanTitle = String(release.title || '').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
+  const brand = release.logo || findLogo(cleanTitle) || findLogo(release.description);
 
   if (brand) {
     const img = new Image();
@@ -121,11 +122,6 @@ const cardFor = (release, index) => {
 
   const desc = make('p', 'desc', release.description || '');
 
-  const hash = make('button', 'hash', 'sha256 ' + (release.sha256 || ''));
-  hash.type = 'button';
-  hash.title = 'Copy SHA-256 · ' + (release.sha256 || '');
-  hash.addEventListener('click', () => copyHash(release.sha256 || '', hash));
-
   const foot = make('div', 'card-foot');
   const meta = make('span', 'ver');
   meta.textContent = (release.version ? 'v' + release.version + '  ·  ' : '') + fmtDate(release.date);
@@ -142,7 +138,7 @@ const cardFor = (release, index) => {
 
   card.append(head, title);
   if (release.description) card.append(desc);
-  card.append(hash, foot);
+  card.append(foot);
   return card;
 };
 

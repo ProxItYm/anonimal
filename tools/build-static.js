@@ -115,7 +115,7 @@ const exported = releases.map((release) => {
 
   if (fits) {
     // Clean, human filename: no random prefix in the download dialog.
-    let name = safeName(release.originalName || filename);
+    let name = safeName(release.downloadName || release.originalName || filename);
     if (usedNames.has(name)) name = release.id.slice(0, 6) + '-' + name;
     usedNames.add(name);
 

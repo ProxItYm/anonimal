@@ -121,7 +121,7 @@ const limitLogin = (req, res, next) => {
 
 const CSP = [
   "default-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https:",
   "style-src 'self'",
   "script-src 'self' blob:",
   "connect-src 'self'",
@@ -485,6 +485,12 @@ const finalizeRelease = async ({ req, fields, filePath, originalName, size }) =>
     originalName: sanitize(originalName),
   };
 
+  const wantedName = sanitize(String(fields.downloadName || '').trim());
+  if (wantedName) release.downloadName = wantedName.slice(0, 120);
+
+  const logo = String(fields.logo || '').trim().slice(0, 300);
+  if (/^(https?:\/\/|\/)/i.test(logo)) release.logo = logo;
+
   const releases = readReleases();
   releases.unshift(release);
   writeReleases(releases);
@@ -615,7 +621,7 @@ app.get('/download/:id', (req, res) => {
     return res.status(400).json({ error: 'bad path' });
   }
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'file missing' });
-  res.download(filePath, release.originalName);
+  res.download(filePath, release.downloadName || release.originalName);
 });
 
 app.delete('/api/releases/:id', requireAuth, (req, res) => {

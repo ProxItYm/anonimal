@@ -78,3 +78,42 @@ Requires Node 18+ (global fetch, AbortSignal.timeout).
 ## License
 
 No rights reserved.
+
+## Deploy
+
+### Render (one click)
+
+    https://render.com/deploy?repo=https://github.com/ProxItYm/anonimal
+
+The blueprint in render.yaml creates a Node web service. Add two environment
+variables in the dashboard when prompted:
+
+    BOT_SECRET       same value as discord-bot/.env
+    SESSION_SECRET   any long random string
+
+HTTPS and TRUST_PROXY are already set by the blueprint. Point the bot at the
+deployed URL by setting API_URL in discord-bot/.env.
+
+### Persistent storage
+
+The free plan has an ephemeral filesystem: releases.json, keys.json and
+uploads/ reset on restart. For durable data, use a paid instance with a disk
+mounted at /var/data, then set:
+
+    UPLOAD_DIR=/var/data/uploads
+
+and symlink or copy releases.json / keys.json into the same volume on boot.
+
+### Anywhere with Docker
+
+    docker build -t anonimal .
+    docker run -p 3000:3000 -e BOT_SECRET=... -e SESSION_SECRET=... anonimal
+
+### Config precedence
+
+config.json values are used when present; environment variables override them:
+
+    PORT, BOT_SECRET, SESSION_SECRET, KEY_TTL_HOURS, UPLOAD_DIR,
+    MAX_UPLOAD_BYTES, HTTPS, TRUST_PROXY
+
+This lets hosts like Render run without a config.json at all.

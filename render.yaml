@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: anonimal
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/releases
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # TLS is terminated by Render, so cookies must be Secure and the proxy trusted.
+      - key: HTTPS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      # Set both in the Render dashboard (Environment tab). Not stored here.
+      - key: BOT_SECRET
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: KEY_TTL_HOURS
+        value: "24"
+    # NOTE: the free plan has an ephemeral filesystem. releases.json, keys.json
+    # and uploads/ reset whenever the service restarts, redeploys or spins down.
+    # For durable storage, switch to a paid instance and uncomment:
+    #
+    # disk:
+    #   name: anonimal-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    #
+    # then set UPLOAD_DIR=/var/data/uploads and run the app with its data
+    # directory pointed at /var/data (see README "Persistent storage").

@@ -7,14 +7,41 @@ const path = require('path');
 
 const keys = require('./keys');
 
-const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
-const UPLOAD_DIR = path.join(__dirname, CONFIG.uploadDir || 'uploads');
+const readConfig = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+};
+
+const FILE_CONFIG = readConfig();
+
+const bool = (value, fallback) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  return value === true || String(value).toLowerCase() === 'true';
+};
+
+const CONFIG = {
+  port: Number(process.env.PORT) || FILE_CONFIG.port || 3000,
+  botSecret: process.env.BOT_SECRET || FILE_CONFIG.botSecret || '',
+  sessionSecret:
+    process.env.SESSION_SECRET || FILE_CONFIG.sessionSecret || crypto.randomBytes(32).toString('hex'),
+  keyTtlHours: Number(process.env.KEY_TTL_HOURS) || FILE_CONFIG.keyTtlHours || 24,
+  uploadDir: process.env.UPLOAD_DIR || FILE_CONFIG.uploadDir || 'uploads',
+  maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES) || FILE_CONFIG.maxUploadBytes || 10 * 1024 * 1024 * 1024,
+  https: bool(process.env.HTTPS, FILE_CONFIG.https === true),
+  trustProxy: bool(process.env.TRUST_PROXY, FILE_CONFIG.trustProxy === true),
+  adminAllowlist: Array.isArray(FILE_CONFIG.adminAllowlist) ? FILE_CONFIG.adminAllowlist.map(String) : [],
+};
+
+const UPLOAD_DIR = path.join(__dirname, CONFIG.uploadDir);
 const DATA_FILE = path.join(__dirname, 'releases.json');
 const SECURITY_LOG = path.join(__dirname, 'security.log');
 const BOT_SECRET = String(CONFIG.botSecret || '');
-const TRUST_PROXY = CONFIG.trustProxy === true;
-const HTTPS = CONFIG.https === true;
-const ALLOWLIST = Array.isArray(CONFIG.adminAllowlist) ? CONFIG.adminAllowlist.map(String) : [];
+const TRUST_PROXY = CONFIG.trustProxy;
+const HTTPS = CONFIG.https;
+const ALLOWLIST = CONFIG.adminAllowlist;
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 if (!fs.existsSync(DATA_FILE)) fs.writeFileSync(DATA_FILE, '[]');
@@ -339,7 +366,7 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
 app.use((req, res) => res.status(404).send('not found'));
 
-app.listen(CONFIG.port, () => {
+app.listen(CONFIG.port, '0.0.0.0', () => {
   console.log('anonimal listening on :' + CONFIG.port);
   if (!botConfigured()) console.warn('warning: botSecret is not set — /api/bot/* is disabled');
   if (!HTTPS) console.warn('note: https=false — set it to true behind TLS for secure cookies + HSTS');

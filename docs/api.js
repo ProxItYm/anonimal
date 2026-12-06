@@ -1,1 +1,1 @@
-window.ANONIMAL_API = "https://e6d5a7cffacb3f.app.lhr.life";
+window.ANONIMAL_API = "https://ec861340fcf7a3.app.lhr.life";

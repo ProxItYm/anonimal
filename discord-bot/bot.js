@@ -116,8 +116,8 @@ const talkCooldown = new Map();
 const panelPayload = () => {
   const embed = new EmbedBuilder()
     .setColor(0x2b2d31)
-    .setTitle('Anonimal panel')
-    .setDescription('One-time access keys for the Anonimal console.')
+    .setTitle('Legacy panel')
+    .setDescription('One-time access keys for the Legacy console.')
     .addFields(
       {
         name: 'Generate key',

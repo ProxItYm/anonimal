@@ -658,7 +658,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
 app.use((req, res) => res.status(404).send('not found'));
 
 app.listen(CONFIG.port, '0.0.0.0', () => {
-  console.log('anonimal listening on :' + CONFIG.port);
+  console.log('legacy listening on :' + CONFIG.port);
   if (!botConfigured()) console.warn('warning: botSecret is not set — /api/bot/* is disabled');
   if (!HTTPS) console.warn('note: https=false — set it to true behind TLS for secure cookies + HSTS');
 });

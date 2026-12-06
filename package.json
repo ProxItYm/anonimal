@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "keygen": "node tools/genkey.js"
+    "keygen": "node tools/genkey.js",
+    "build:static": "node tools/build-static.js"
   },
   "dependencies": {
     "express": "^4.19.2",

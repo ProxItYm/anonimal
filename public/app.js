@@ -100,7 +100,7 @@ const cardFor = (release, index) => {
   meta.textContent = (release.version ? 'v' + release.version + '  ·  ' : '') + fmtDate(release.date);
 
   const dl = make('a', 'dl');
-  dl.href = '/download/' + encodeURIComponent(release.id);
+  dl.href = release.file ? release.file : '/download/' + encodeURIComponent(release.id);
   dl.innerHTML =
     'download <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>';
 
@@ -166,13 +166,26 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-(async () => {
+const loadReleases = async () => {
   try {
     const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('api ' + res.status);
     const data = await res.json();
-    releases = Array.isArray(data) ? data : [];
+    if (Array.isArray(data)) return data;
+    throw new Error('bad payload');
   } catch {
-    releases = [];
+    // Static hosting (GitHub Pages): same-origin JSON snapshot built by tools/build-static.js
+    try {
+      const res = await fetch('releases.json', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
   }
+};
+
+(async () => {
+  releases = await loadReleases();
   render();
 })();

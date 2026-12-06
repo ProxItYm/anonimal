@@ -55,6 +55,18 @@ const exported = releases.map((release) => {
 fs.writeFileSync(path.join(OUT_DIR, 'releases.json'), JSON.stringify(exported, null, 2));
 fs.writeFileSync(path.join(OUT_DIR, '.nojekyll'), '');
 
+// Public staff-console origin for the static site. Empty = link hidden.
+let panelOrigin = '';
+try {
+  panelOrigin = fs.readFileSync(path.join(ROOT, 'panel-url.txt'), 'utf8').trim().replace(/\/+$/, '');
+} catch {
+  panelOrigin = '';
+}
+fs.writeFileSync(
+  path.join(OUT_DIR, 'panel.js'),
+  'window.ANONIMAL_PANEL = ' + JSON.stringify(panelOrigin) + ';\n',
+);
+
 const missing = exported.filter((r) => !r.file).length;
 console.log('static build: ' + exported.length + ' releases -> docs/' +
   (missing ? ' (' + missing + ' without files)' : ''));

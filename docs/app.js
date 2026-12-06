@@ -197,8 +197,11 @@ const loadReleases = async () => {
 
 (async () => {
   if (STATIC_HOST) {
-    // No staff console behind a static host.
-    document.querySelectorAll('a[href="admin.html"]').forEach((link) => link.remove());
+    const panelOrigin = String(window.ANONIMAL_PANEL || '').replace(//+$/, '');
+    document.querySelectorAll('a[href="admin.html"]').forEach((link) => {
+      if (panelOrigin) link.href = panelOrigin + '/admin.html';
+      else link.remove();
+    });
   }
 
   releases = await loadReleases();

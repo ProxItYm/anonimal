@@ -1,8 +1,10 @@
 @echo off
 cd /d "%~dp0"
-echo Building static site from the local panel...
+echo Refreshing panel URL...
+node tools/tunnel-url.js
+echo Building static site...
 node tools/build-static.js
-git add docs
+git add docs panel-url.txt
 git commit -m "Publish site" >nul 2>&1
 git push
 echo.

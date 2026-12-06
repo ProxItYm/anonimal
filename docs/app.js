@@ -92,7 +92,7 @@ const cardFor = (release, index) => {
 
   const head = make('div', 'card-head');
   const logo = make('div', 'card-logo');
-  const brand = findLogo(release.title + ' ' + (release.description || ''));
+  const brand = findLogo(release.title) || findLogo(release.description);
 
   if (brand) {
     const img = new Image();

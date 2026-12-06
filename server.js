@@ -116,7 +116,7 @@ const CSP = [
   "default-src 'self'",
   "img-src 'self' data:",
   "style-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' blob:",
   "connect-src 'self'",
   "font-src 'self'",
   "object-src 'none'",
@@ -485,6 +485,20 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
     by: actor ? actor.user : (req.session && req.session.user) || 'session',
   });
   res.json({ ok: true });
+});
+
+/* ---------- console bundle (auth only) ---------- */
+
+const CONSOLE_DIR = path.join(__dirname, 'console');
+
+app.get('/console/view.html', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(CONSOLE_DIR, 'view.html'));
+});
+
+app.get('/console/app.js', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(CONSOLE_DIR, 'app.js'));
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));

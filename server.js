@@ -1,0 +1,346 @@
+const express = require('express');
+const session = require('express-session');
+const multer = require('multer');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const keys = require('./keys');
+
+const CONFIG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const UPLOAD_DIR = path.join(__dirname, CONFIG.uploadDir || 'uploads');
+const DATA_FILE = path.join(__dirname, 'releases.json');
+const SECURITY_LOG = path.join(__dirname, 'security.log');
+const BOT_SECRET = String(CONFIG.botSecret || '');
+const TRUST_PROXY = CONFIG.trustProxy === true;
+const HTTPS = CONFIG.https === true;
+const ALLOWLIST = Array.isArray(CONFIG.adminAllowlist) ? CONFIG.adminAllowlist.map(String) : [];
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+if (!fs.existsSync(DATA_FILE)) fs.writeFileSync(DATA_FILE, '[]');
+
+const sanitize = (name) =>
+  String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 200);
+
+const logSecurity = (event, req, extra) => {
+  const line = JSON.stringify({
+    at: new Date().toISOString(),
+    event,
+    ip: req.ip,
+    method: req.method,
+    path: req.originalUrl,
+    ua: String(req.get('user-agent') || '').slice(0, 200),
+    ...extra,
+  });
+  fs.appendFile(SECURITY_LOG, line + '\n', () => {});
+};
+
+/* ---------- rate limiting ---------- */
+
+const buckets = new Map();
+
+const hit = (bucket, ip, limit, windowMs) => {
+  const now = Date.now();
+  if (buckets.size > 20000) {
+    for (const [key, entry] of buckets) if (entry.resetAt <= now) buckets.delete(key);
+  }
+  const id = bucket + ':' + ip;
+  let entry = buckets.get(id);
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 0, resetAt: now + windowMs };
+    buckets.set(id, entry);
+  }
+  entry.count += 1;
+  return { allowed: entry.count <= limit, retryAfter: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+};
+
+const limitApi = (req, res, next) => {
+  const { allowed, retryAfter } = hit('api', req.ip || 'unknown', 240, 60 * 1000);
+  if (!allowed) {
+    res.set('Retry-After', String(retryAfter));
+    logSecurity('api_rate_limited', req);
+    return res.status(429).json({ error: 'too many requests' });
+  }
+  next();
+};
+
+const limitLogin = (req, res, next) => {
+  const ip = req.ip || 'unknown';
+  const perIp = hit('login', ip, 8, 10 * 60 * 1000);
+  const global = hit('login-global', 'all', 40, 10 * 60 * 1000);
+  if (!perIp.allowed || !global.allowed) {
+    res.set('Retry-After', String(perIp.retryAfter));
+    logSecurity('login_rate_limited', req);
+    return res.status(429).json({ error: 'too many attempts, try again later' });
+  }
+  next();
+};
+
+/* ---------- headers ---------- */
+
+const CSP = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "style-src 'self'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const securityHeaders = (req, res, next) => {
+  res.set({
+    'Content-Security-Policy': CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  });
+  if (HTTPS) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (req.path === '/admin.html' || req.path.startsWith('/api/')) {
+    res.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    res.set('Cache-Control', 'no-store');
+  }
+  next();
+};
+
+/* ---------- csrf ---------- */
+
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const sameOrigin = (req) => {
+  const origin = req.get('origin');
+  const site = req.get('sec-fetch-site');
+
+  if (site && site !== 'same-origin' && site !== 'same-site' && site !== 'none') return false;
+  if (!origin) return true; // non-browser client; CSRF does not apply
+
+  try {
+    return new URL(origin).host === req.get('host');
+  } catch {
+    return false;
+  }
+};
+
+const csrfGuard = (req, res, next) => {
+  if (!MUTATING.has(req.method)) return next();
+  if (req.path.startsWith('/api/bot/')) return next(); // shared secret, no cookies
+  if (sameOrigin(req)) return next();
+  logSecurity('csrf_blocked', req, { origin: req.get('origin') || '' });
+  res.status(403).json({ error: 'cross-origin request blocked' });
+};
+
+/* ---------- app ---------- */
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  filename: (req, file, cb) =>
+    cb(null, crypto.randomBytes(6).toString('hex') + '_' + sanitize(file.originalname)),
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: CONFIG.maxUploadBytes || 10 * 1024 * 1024 * 1024 },
+});
+
+const readReleases = () => JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+const writeReleases = (data) => fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+const publicRelease = ({ filename, ...rest }) => rest;
+
+const app = express();
+app.disable('x-powered-by');
+if (TRUST_PROXY) app.set('trust proxy', 1);
+
+app.use(securityHeaders);
+app.use(limitApi);
+app.use(express.json({ limit: '256kb' }));
+app.use(csrfGuard);
+app.use(
+  session({
+    secret: CONFIG.sessionSecret,
+    name: 'anon_sid',
+    resave: false,
+    saveUninitialized: false,
+    rolling: true,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: HTTPS,
+      maxAge: 1000 * 60 * 60 * 12,
+    },
+  })
+);
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny', index: 'index.html' }));
+
+const requireAuth = (req, res, next) => {
+  if (req.session && req.session.admin) return next();
+  res.status(401).json({ error: 'unauthorized' });
+};
+
+/* ---------- discord bot gate ---------- */
+
+const botConfigured = () => BOT_SECRET.length >= 16 && !/^replace/i.test(BOT_SECRET);
+
+const requireBot = (req, res, next) => {
+  if (!botConfigured()) {
+    return res.status(503).json({ error: 'bot integration not configured (config.json: botSecret)' });
+  }
+  const given = Buffer.from(String(req.get('x-bot-secret') || ''), 'utf8');
+  const expected = Buffer.from(BOT_SECRET, 'utf8');
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    logSecurity('bot_auth_failed', req);
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  next();
+};
+
+/* ---------- auth routes ---------- */
+
+app.post('/api/login', limitLogin, (req, res) => {
+  const { key } = req.body || {};
+  if (typeof key !== 'string' || key.trim().length < 8) {
+    return res.status(400).json({ error: 'key required' });
+  }
+
+  const result = keys.consume(key);
+  if (!result.ok) {
+    logSecurity('login_failed', req, { reason: result.reason });
+    return res.status(401).json({ error: 'invalid or expired key' });
+  }
+
+  req.session.regenerate((err) => {
+    if (err) return res.status(500).json({ error: 'session error' });
+    req.session.admin = true;
+    req.session.discordId = result.record.discordId;
+    req.session.user = result.record.username || 'staff';
+    req.session.createdAt = Date.now();
+    req.session.save(() => {
+      logSecurity('login_success', req, { discordId: result.record.discordId });
+      res.json({ ok: true, user: req.session.user });
+    });
+  });
+});
+
+app.post('/api/logout', (req, res) => {
+  req.session.destroy(() => res.json({ ok: true }));
+});
+
+app.get('/api/session', (req, res) => {
+  const admin = !!(req.session && req.session.admin);
+  res.json({ admin, user: admin ? req.session.user || 'staff' : null });
+});
+
+/* ---------- bot routes ---------- */
+
+app.get('/api/bot/health', requireBot, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, uptime: Math.round(process.uptime()) });
+});
+
+app.post('/api/bot/key', requireBot, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { discordId, username } = req.body || {};
+  if (!/^\d{5,25}$/.test(String(discordId || ''))) {
+    return res.status(400).json({ error: 'valid discordId required' });
+  }
+
+  const ttlHours = Number(CONFIG.keyTtlHours) > 0 ? Number(CONFIG.keyTtlHours) : keys.DEFAULT_TTL_HOURS;
+  const created = keys.create({
+    discordId: String(discordId),
+    username: typeof username === 'string' ? username : '',
+    ttlHours,
+  });
+
+  if (!created.ok) {
+    return res.status(409).json({
+      error: 'key already active',
+      expiresAt: created.expiresAt,
+      createdAt: created.createdAt,
+    });
+  }
+
+  res.json({
+    ok: true,
+    key: created.key,
+    expiresAt: created.expiresAt,
+    replacedPreviousKey: false,
+    ttlHours,
+  });
+});
+
+app.get('/api/bot/key/:discordId', requireBot, (req, res) => {
+  const discordId = String(req.params.discordId || '');
+  if (!/^\d{5,25}$/.test(discordId)) return res.status(400).json({ error: 'valid discordId required' });
+  res.json(keys.status(discordId));
+});
+
+app.post('/api/bot/revoke', requireBot, (req, res) => {
+  const { discordId } = req.body || {};
+  if (!/^\d{5,25}$/.test(String(discordId || ''))) {
+    return res.status(400).json({ error: 'valid discordId required' });
+  }
+  res.json({ ok: true, revoked: keys.revoke(String(discordId)) });
+});
+
+/* ---------- releases ---------- */
+
+app.post('/api/upload', requireAuth, upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'no file' });
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex');
+  const release = {
+    id: crypto.randomBytes(8).toString('hex'),
+    title: String(req.body.title || 'untitled').slice(0, 120),
+    version: String(req.body.version || '').slice(0, 40),
+    category: String(req.body.category || 'other').slice(0, 40),
+    description: String(req.body.description || '').slice(0, 4000),
+    size: req.file.size,
+    sha256,
+    date: new Date().toISOString(),
+    filename: req.file.filename,
+    originalName: sanitize(req.file.originalname),
+  };
+  const releases = readReleases();
+  releases.unshift(release);
+  writeReleases(releases);
+  res.json({ ok: true, release: publicRelease(release) });
+});
+
+app.get('/api/releases', (req, res) => {
+  res.json(readReleases().map(publicRelease));
+});
+
+app.get('/download/:id', (req, res) => {
+  const release = readReleases().find((r) => r.id === req.params.id);
+  if (!release) return res.status(404).json({ error: 'not found' });
+
+  const filePath = path.resolve(UPLOAD_DIR, release.filename);
+  if (!filePath.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) {
+    logSecurity('download_traversal', req, { id: req.params.id });
+    return res.status(400).json({ error: 'bad path' });
+  }
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'file missing' });
+  res.download(filePath, release.originalName);
+});
+
+app.delete('/api/releases/:id', requireAuth, (req, res) => {
+  const releases = readReleases();
+  const idx = releases.findIndex((r) => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'not found' });
+  const [release] = releases.splice(idx, 1);
+  fs.unlink(path.join(UPLOAD_DIR, release.filename), () => {});
+  writeReleases(releases);
+  res.json({ ok: true });
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
+app.use((req, res) => res.status(404).send('not found'));
+
+app.listen(CONFIG.port, () => {
+  console.log('anonimal listening on :' + CONFIG.port);
+  if (!botConfigured()) console.warn('warning: botSecret is not set — /api/bot/* is disabled');
+  if (!HTTPS) console.warn('note: https=false — set it to true behind TLS for secure cookies + HSTS');
+});

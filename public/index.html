@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Anonimal — reverse engineering collective</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="bg" aria-hidden="true">
+  <div class="orb a"></div>
+  <div class="orb b"></div>
+  <div class="orb c"></div>
+  <div class="beam"></div>
+  <div class="bg-grid"></div>
+  <div class="noise"></div>
+  <div class="vignette"></div>
+</div>
+
+<header class="site-head">
+  <div class="head-inner">
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo-mark.png" alt="">
+      <span class="brand-text">
+        <span class="brand-name">Anonimal</span>
+        <span class="brand-tag">reverse engineering collective</span>
+      </span>
+    </a>
+    <div class="head-right">
+      <span class="live"><i class="dot"></i> free releases</span>
+      <a class="ghost-btn" href="admin.html">staff <span class="arr">→</span></a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-mark">
+      <img class="logo-lg" src="assets/logo-mark.png" alt="Anonimal">
+      <span class="hero-ring"></span>
+    </div>
+
+    <p class="eyebrow"><span class="pulse"></span> online <span class="dim">·</span> updated <span id="updated">—</span></p>
+    <h1>Free releases,<br><span class="grad">fully reversed</span>.</h1>
+    <p class="lede">Cracks, keygens, trainers and tools — mirrored, hashed and ready to pull.</p>
+
+    <div class="controls">
+      <label class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input id="search" type="search" placeholder="Search releases, versions, hashes…" autocomplete="off" spellcheck="false">
+        <kbd>/</kbd>
+      </label>
+
+      <div class="select-wrap">
+        <select id="category" aria-label="Category">
+          <option value="">all categories</option>
+          <option value="crack">crack</option>
+          <option value="keygen">keygen</option>
+          <option value="trainer">trainer</option>
+          <option value="tool">tool</option>
+          <option value="mod">mod</option>
+          <option value="other">other</option>
+        </select>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </div>
+    </div>
+
+    <div class="hero-stats">
+      <span><b id="stat-count">0</b> releases</span>
+      <span class="sep"></span>
+      <span><b id="stat-size">0 B</b> served</span>
+      <span class="sep"></span>
+      <span class="verify"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg> sha256 verified</span>
+    </div>
+  </section>
+
+  <section class="section-head">
+    <h2>Latest <span class="dim">/ releases</span></h2>
+    <span class="faint" id="shown"></span>
+  </section>
+
+  <div id="grid" class="grid"></div>
+
+  <div id="empty" class="empty" hidden>
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><path d="M3 8h18"/><path d="M12 3v18"/></svg>
+    <strong id="empty-title">Nothing here yet</strong>
+    <span id="empty-sub">Uploads show up the moment they land.</span>
+  </div>
+</main>
+
+<footer class="foot">
+  <span class="foot-brand"><img src="assets/logo-mark.png" alt="" class="foot-logo"> Anonimal</span>
+  <span class="dim">no rights reserved</span>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-dot"></span><span id="toast-text"></span>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

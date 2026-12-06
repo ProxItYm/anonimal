@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+
+# secrets and local state
+config.json
+keys.json
+discord-bot/.env
+discord-bot/panel-messages.json
+security.log
+*.log
+
+# uploads
+uploads/*
+!uploads/.gitkeep
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -651,8 +651,8 @@ main {
 }
 
 .card-logo.has-image {
-  background: #f4f6fa;
-  padding: 6px;
+  background: radial-gradient(circle at 50% 35%, #1b1f27, #0d0f14 70%);
+  padding: 4px;
   border-color: rgba(255, 255, 255, .16);
 }
 

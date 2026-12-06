@@ -100,7 +100,9 @@ const cardFor = (release, index) => {
   meta.textContent = (release.version ? 'v' + release.version + '  ·  ' : '') + fmtDate(release.date);
 
   const dl = make('a', 'dl');
-  dl.href = release.file ? release.file : '/download/' + encodeURIComponent(release.id);
+  dl.href = release.file
+    ? release.file
+    : release.download || '/download/' + encodeURIComponent(release.id);
   dl.innerHTML =
     'download <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>';
 

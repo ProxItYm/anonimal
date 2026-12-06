@@ -88,15 +88,24 @@ try {
   releases = [];
 }
 
+// GitHub rejects files over 100 MB, so big releases stay on the panel host and
+// their download links point back at it; small ones ship with the static site.
+const MAX_STATIC_BYTES = 95 * 1024 * 1024;
+
 const exported = releases.map((release) => {
   const { filename, ...rest } = release;
-  const file = filename && fs.existsSync(path.join(UPLOAD_DIR, filename))
-    ? 'files/' + filename
-    : null;
+  const source = filename ? path.join(UPLOAD_DIR, filename) : null;
+  const exists = source && fs.existsSync(source);
+  const size = exists ? fs.statSync(source).size : 0;
+  const fits = exists && size <= MAX_STATIC_BYTES;
 
-  if (file) copy(path.join(UPLOAD_DIR, filename), path.join(OUT_DIR, file));
+  if (fits) {
+    copy(source, path.join(OUT_DIR, 'files', filename));
+    return { ...rest, file: 'files/' + filename };
+  }
 
-  return file ? { ...rest, file } : { ...rest };
+  const remote = panelOrigin ? panelOrigin + '/download/' + release.id : null;
+  return remote ? { ...rest, download: remote } : { ...rest };
 });
 
 fs.writeFileSync(path.join(OUT_DIR, 'releases.json'), JSON.stringify(exported, null, 2));

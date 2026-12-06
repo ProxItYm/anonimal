@@ -301,6 +301,53 @@
     for (const el of [ui.title, ui.version, ui.cat, ui.description, ui.file]) el.disabled = busy;
   };
 
+  const uploadChunked = async (file, meta) => {
+    const headers = { Authorization: 'Bearer ' + token };
+    setUploading(true);
+    setProgress(0.001);
+
+    try {
+      const initRes = await fetch(API_BASE + '/api/upload/init', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, size: file.size }),
+      });
+      if (!initRes.ok) throw new Error((await initRes.json().catch(() => ({}))).error || 'upload init failed');
+      const { id } = await initRes.json();
+
+      const CHUNK = 8 * 1024 * 1024;
+      let offset = 0;
+      while (offset < file.size) {
+        const blob = file.slice(offset, Math.min(offset + CHUNK, file.size));
+        const res = await fetch(API_BASE + '/api/upload/chunk/' + id, {
+          method: 'PUT',
+          headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+          body: blob,
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'chunk failed');
+        offset += blob.size;
+        setProgress(offset / file.size);
+      }
+
+      const done = await fetch(API_BASE + '/api/upload/complete/' + id, {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(meta),
+      });
+      if (!done.ok) throw new Error((await done.json().catch(() => ({}))).error || 'finalise failed');
+
+      ui.uploadForm.reset();
+      setDropLabel();
+      toast('Release published');
+      refresh();
+    } catch (error) {
+      toast(error.message || 'Upload failed', 'err');
+    } finally {
+      setProgress(0);
+      setUploading(false);
+    }
+  };
+
   const upload = (event) => {
     event.preventDefault();
     if (state.uploading) return;
@@ -317,6 +364,17 @@
       toast('Choose a file to upload', 'err');
       ui.drop.classList.add('drag');
       setTimeout(() => ui.drop.classList.remove('drag'), 600);
+      return;
+    }
+
+    // Anything over 80 MB goes in chunks: no single-request proxy limit.
+    if (file.size > 80 * 1024 * 1024) {
+      uploadChunked(file, {
+        title,
+        version: ui.version.value.trim(),
+        category: ui.cat.value,
+        description: ui.description.value,
+      });
       return;
     }
 

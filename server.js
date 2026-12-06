@@ -44,6 +44,8 @@ const CORS_ORIGINS = String(process.env.CORS_ORIGINS || 'https://proxitym.github
   .filter(Boolean);
 
 const UPLOAD_DIR = path.join(__dirname, CONFIG.uploadDir);
+const PART_DIR = path.join(UPLOAD_DIR, '.parts');
+const uploads = new Map();
 const DATA_FILE = path.join(__dirname, 'releases.json');
 const SECURITY_LOG = path.join(__dirname, 'security.log');
 const BOT_SECRET = String(CONFIG.botSecret || '');
@@ -52,6 +54,10 @@ const HTTPS = CONFIG.https;
 const ALLOWLIST = CONFIG.adminAllowlist;
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(PART_DIR, { recursive: true });
+for (const stale of fs.readdirSync(PART_DIR)) {
+  try { fs.unlinkSync(path.join(PART_DIR, stale)); } catch {}
+}
 if (!fs.existsSync(DATA_FILE)) fs.writeFileSync(DATA_FILE, '[]');
 
 const sanitize = (name) =>
@@ -183,6 +189,36 @@ const upload = multer({
   limits: { fileSize: CONFIG.maxUploadBytes || 10 * 1024 * 1024 * 1024 },
 });
 
+let publishTimer = null;
+
+const publishSite = () => {
+  // Coalesce bursts (mass delete, quick uploads) into one build+push.
+  if (publishTimer) clearTimeout(publishTimer);
+  publishTimer = setTimeout(() => {
+    publishTimer = null;
+    try {
+      const { spawn } = require('child_process');
+      const child = spawn(process.execPath, [path.join(__dirname, 'tools', 'publish.js')], {
+        cwd: __dirname,
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    } catch (error) {
+      console.error('[publish] ' + error.message);
+    }
+  }, 4000);
+};
+
+const sha256File = (filePath) =>
+  new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    fs.createReadStream(filePath)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
+  });
+
 const readReleases = () => JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
 const writeReleases = (data) => fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 const publicRelease = ({ filename, ...rest }) => rest;
@@ -198,7 +234,7 @@ app.use((req, res, next) => {
   if (origin && CORS_ORIGINS.includes(origin)) {
     res.set({
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'content-type, authorization',
       'Access-Control-Max-Age': '600',
       Vary: 'Origin',
@@ -434,31 +470,135 @@ app.post('/api/bot/revoke', requireBot, (req, res) => {
 
 /* ---------- releases ---------- */
 
-app.post('/api/upload', requireAuth, upload.single('file'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'no file' });
-  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex');
+const finalizeRelease = async ({ req, fields, filePath, originalName, size }) => {
+  const sha256 = await sha256File(filePath);
   const release = {
     id: crypto.randomBytes(8).toString('hex'),
-    title: String(req.body.title || 'untitled').slice(0, 120),
-    version: String(req.body.version || '').slice(0, 40),
-    category: String(req.body.category || 'other').slice(0, 40),
-    description: String(req.body.description || '').slice(0, 4000),
-    size: req.file.size,
+    title: String(fields.title || 'untitled').slice(0, 120),
+    version: String(fields.version || '').slice(0, 40),
+    category: String(fields.category || 'other').slice(0, 40),
+    description: String(fields.description || '').slice(0, 4000),
+    size,
     sha256,
     date: new Date().toISOString(),
-    filename: req.file.filename,
-    originalName: sanitize(req.file.originalname),
+    filename: path.basename(filePath),
+    originalName: sanitize(originalName),
   };
+
   const releases = readReleases();
   releases.unshift(release);
   writeReleases(releases);
+
   const actor = readToken(req);
   logSecurity('release_upload', req, {
     id: release.id,
     size: release.size,
     by: actor ? actor.user : (req.session && req.session.user) || 'session',
   });
-  res.json({ ok: true, release: publicRelease(release) });
+
+  publishSite();
+  return publicRelease(release);
+};
+
+app.post('/api/upload', requireAuth, upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'no file' });
+
+  try {
+    const release = await finalizeRelease({
+      req,
+      fields: req.body || {},
+      filePath: req.file.path,
+      originalName: req.file.originalname,
+      size: req.file.size,
+    });
+    res.json({ ok: true, release });
+  } catch (error) {
+    logSecurity('upload_failed', req, { message: error.message });
+    res.status(500).json({ error: 'could not finalise upload' });
+  }
+});
+
+/* ---------- chunked upload (big files) ---------- */
+
+app.post('/api/upload/init', requireAuth, (req, res) => {
+  const { name, size } = req.body || {};
+  const total = Number(size);
+  if (!Number.isFinite(total) || total <= 0) {
+    return res.status(400).json({ error: 'size required' });
+  }
+  if (total > (CONFIG.maxUploadBytes || 10 * 1024 * 1024 * 1024)) {
+    return res.status(413).json({ error: 'file too large' });
+  }
+
+  const id = crypto.randomBytes(12).toString('hex');
+  const partPath = path.join(PART_DIR, id + '.part');
+  fs.writeFileSync(partPath, '');
+
+  uploads.set(id, {
+    path: partPath,
+    name: sanitize(name || 'upload.bin'),
+    size: total,
+    received: 0,
+    createdAt: Date.now(),
+  });
+
+  for (const [key, entry] of uploads) {
+    if (Date.now() - entry.createdAt > 6 * 60 * 60 * 1000) {
+      try { fs.unlinkSync(entry.path); } catch {}
+      uploads.delete(key);
+    }
+  }
+
+  res.json({ ok: true, id });
+});
+
+app.put('/api/upload/chunk/:id', requireAuth, express.raw({ type: '*/*', limit: '32mb' }), (req, res) => {
+  const entry = uploads.get(req.params.id);
+  if (!entry) return res.status(404).json({ error: 'upload not found' });
+
+  const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (!chunk.length) return res.status(400).json({ error: 'empty chunk' });
+
+  if (entry.received + chunk.length > entry.size) {
+    return res.status(413).json({ error: 'chunk exceeds declared size' });
+  }
+
+  fs.appendFileSync(entry.path, chunk);
+  entry.received += chunk.length;
+  res.json({ ok: true, received: entry.received, size: entry.size });
+});
+
+app.put('/api/upload/complete/:id', requireAuth, async (req, res) => {
+  const entry = uploads.get(req.params.id);
+  if (!entry) return res.status(404).json({ error: 'upload not found' });
+  if (entry.received !== entry.size) {
+    return res.status(400).json({ error: 'incomplete upload' });
+  }
+
+  const storedName = crypto.randomBytes(6).toString('hex') + '_' + entry.name;
+  const target = path.join(UPLOAD_DIR, storedName);
+
+  try {
+    fs.renameSync(entry.path, target);
+  } catch {
+    fs.copyFileSync(entry.path, target);
+    fs.unlinkSync(entry.path);
+  }
+  uploads.delete(req.params.id);
+
+  try {
+    const release = await finalizeRelease({
+      req,
+      fields: req.body || {},
+      filePath: target,
+      originalName: entry.name,
+      size: entry.size,
+    });
+    res.json({ ok: true, release });
+  } catch (error) {
+    logSecurity('upload_failed', req, { message: error.message });
+    res.status(500).json({ error: 'could not finalise upload' });
+  }
 });
 
 app.get('/api/releases', (req, res) => {
@@ -490,6 +630,7 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
     id: release.id,
     by: actor ? actor.user : (req.session && req.session.user) || 'session',
   });
+  publishSite();
   res.json({ ok: true });
 });
 

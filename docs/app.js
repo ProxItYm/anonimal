@@ -175,7 +175,11 @@ const STATIC_HOST =
 
 const readStatic = async () => {
   try {
-    const res = await fetch('releases.json', { headers: { Accept: 'application/json' } });
+    // Pages caches static JSON for ~10 minutes; a unique query keeps it fresh.
+    const res = await fetch('releases.json?v=' + Date.now(), {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
     const data = await res.json();
     return Array.isArray(data) ? data : [];
   } catch {

@@ -27,6 +27,34 @@ fs.mkdirSync(path.join(OUT_DIR, 'files'), { recursive: true });
 
 for (const file of entries) copy(path.join(PUBLIC_DIR, file), path.join(OUT_DIR, file));
 
+// Resolve the public panel origin before rewriting the staff link.
+let panelOrigin = '';
+try {
+  panelOrigin = fs.readFileSync(path.join(ROOT, 'panel-url.txt'), 'utf8').trim().replace(/\/+$/, '');
+} catch {
+  panelOrigin = '';
+}
+
+// Cache-bust assets and, when a panel origin exists, bake it into the HTML so
+// the staff button works even if JavaScript is cached or disabled.
+const stamp = Date.now().toString(36);
+const indexPath = path.join(OUT_DIR, 'index.html');
+let index = fs.readFileSync(indexPath, 'utf8');
+
+index = index
+  .replace(/href="style\.css"/g, 'href="style.css?v=' + stamp + '"')
+  .replace(/src="panel\.js"/g, 'src="panel.js?v=' + stamp + '"')
+  .replace(/src="app\.js"/g, 'src="app.js?v=' + stamp + '"');
+
+if (panelOrigin) {
+  index = index.replace(
+    /<a class="ghost-btn" href="admin\.html">/g,
+    '<a class="ghost-btn" href="' + panelOrigin + '/admin.html" target="_blank" rel="noopener">',
+  );
+}
+
+fs.writeFileSync(indexPath, index);
+
 const assetDir = path.join(PUBLIC_DIR, 'assets');
 if (fs.existsSync(assetDir)) {
   for (const file of fs.readdirSync(assetDir)) {
@@ -55,13 +83,6 @@ const exported = releases.map((release) => {
 fs.writeFileSync(path.join(OUT_DIR, 'releases.json'), JSON.stringify(exported, null, 2));
 fs.writeFileSync(path.join(OUT_DIR, '.nojekyll'), '');
 
-// Public staff-console origin for the static site. Empty = link hidden.
-let panelOrigin = '';
-try {
-  panelOrigin = fs.readFileSync(path.join(ROOT, 'panel-url.txt'), 'utf8').trim().replace(/\/+$/, '');
-} catch {
-  panelOrigin = '';
-}
 fs.writeFileSync(
   path.join(OUT_DIR, 'panel.js'),
   'window.ANONIMAL_PANEL = ' + JSON.stringify(panelOrigin) + ';\n',

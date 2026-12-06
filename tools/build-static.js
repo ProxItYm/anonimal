@@ -53,6 +53,7 @@ let index = fs.readFileSync(indexPath, 'utf8');
 
 index = index
   .replace(/href="style\.css"/g, 'href="style.css?v=' + stamp + '"')
+  .replace(/src="logos\.js"/g, 'src="logos.js?v=' + stamp + '"')
   .replace(/src="app\.js"/g, 'src="app.js?v=' + stamp + '"');
 
 fs.writeFileSync(indexPath, index);

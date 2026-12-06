@@ -4,6 +4,21 @@
 
   const $ = (id) => document.getElementById(id);
 
+  const API_BASE = String(window.ANONIMAL_API || '').replace(/\/+$/, '');
+  let token = sessionStorage.getItem('anonimal_token') || '';
+
+  const api = (path, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    return fetch(API_BASE + path, { ...options, headers, credentials: 'omit' });
+  };
+
+  const setToken = (value) => {
+    token = value || '';
+    if (token) sessionStorage.setItem('anonimal_token', token);
+    else sessionStorage.removeItem('anonimal_token');
+  };
+
   const ui = {
     body: document.body,
     loginView: $('login-view'),
@@ -229,7 +244,12 @@
   const refresh = async () => {
     ui.refresh.disabled = true;
     try {
-      const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
+      const res = await api('/api/releases', { headers: { Accept: 'application/json' } });
+      if (res.status === 401) {
+        setToken('');
+        setAuthed(false);
+        return;
+      }
       if (!res.ok) throw new Error('http ' + res.status);
       const data = await res.json();
       state.releases = Array.isArray(data) ? data : [];
@@ -246,7 +266,7 @@
   const removeRelease = async (r) => {
     if (!confirm('Delete "' + (r.title || 'release') + '"?\nThis removes the file from disk.')) return;
     try {
-      const res = await fetch('/api/releases/' + encodeURIComponent(r.id), { method: 'DELETE' });
+      const res = await api('/api/releases/' + encodeURIComponent(r.id), { method: 'DELETE' });
       if (!res.ok) throw new Error('http ' + res.status);
       state.releases = state.releases.filter((x) => x.id !== r.id);
       render();
@@ -310,7 +330,8 @@
     fd.append('file', file);
 
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload');
+    xhr.open('POST', API_BASE + '/api/upload');
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.responseType = 'text';
 
     xhr.upload.addEventListener('progress', (e) => {
@@ -357,7 +378,7 @@
 
   const checkSession = async () => {
     try {
-      const res = await fetch('/api/session', { headers: { Accept: 'application/json' } });
+      const res = await api('/api/session', { headers: { Accept: 'application/json' } });
       const data = await res.json();
       setAuthed(!!data.admin, data.user);
     } catch {
@@ -374,7 +395,7 @@
     ui.loginBtn.textContent = 'Signing in…';
 
     try {
-      const res = await fetch('/api/login', {
+      const res = await api('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ key: ui.key.value.trim() }),
@@ -382,6 +403,7 @@
 
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
+        setToken(data.token);
         ui.loginForm.reset();
         setAuthed(true, data.user);
         toast('Signed in');
@@ -409,8 +431,9 @@
 
   ui.logout.addEventListener('click', async () => {
     try {
-      await fetch('/api/logout', { method: 'POST' });
+      await api('/api/logout', { method: 'POST' });
     } catch { /* ignore */ }
+    setToken('');
     setAuthed(false);
     ui.key.focus();
     toast('Signed out');

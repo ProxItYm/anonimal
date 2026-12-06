@@ -1,0 +1,1 @@
+window.ANONIMAL_API = '';

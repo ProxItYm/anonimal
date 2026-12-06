@@ -35,6 +35,11 @@ const CONFIG = {
   adminAllowlist: Array.isArray(FILE_CONFIG.adminAllowlist) ? FILE_CONFIG.adminAllowlist.map(String) : [],
 };
 
+const CORS_ORIGINS = String(process.env.CORS_ORIGINS || 'https://proxitym.github.io')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
+
 const UPLOAD_DIR = path.join(__dirname, CONFIG.uploadDir);
 const DATA_FILE = path.join(__dirname, 'releases.json');
 const SECURITY_LOG = path.join(__dirname, 'security.log');
@@ -157,6 +162,7 @@ const sameOrigin = (req) => {
 const csrfGuard = (req, res, next) => {
   if (!MUTATING.has(req.method)) return next();
   if (req.path.startsWith('/api/bot/')) return next(); // shared secret, no cookies
+  if (CORS_ORIGINS.includes(req.get('origin') || '')) return next(); // bearer-token clients
   if (sameOrigin(req)) return next();
   logSecurity('csrf_blocked', req, { origin: req.get('origin') || '' });
   res.status(403).json({ error: 'cross-origin request blocked' });
@@ -183,6 +189,22 @@ app.disable('x-powered-by');
 if (TRUST_PROXY) app.set('trust proxy', 1);
 
 app.use(securityHeaders);
+
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  if (origin && CORS_ORIGINS.includes(origin)) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'content-type, authorization',
+      'Access-Control-Max-Age': '600',
+      Vary: 'Origin',
+    });
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
+  next();
+});
+
 app.use(limitApi);
 app.use(express.json({ limit: '256kb' }));
 app.use(csrfGuard);
@@ -203,8 +225,35 @@ app.use(
 );
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny', index: 'index.html' }));
 
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const tokens = new Map();
+
+const issueToken = (record) => {
+  const token = crypto.randomBytes(32).toString('hex');
+  tokens.set(token, {
+    user: record.username || 'staff',
+    discordId: record.discordId,
+    expiresAt: Date.now() + TOKEN_TTL_MS,
+  });
+  return token;
+};
+
+const readToken = (req) => {
+  const header = String(req.get('authorization') || '');
+  if (!header.startsWith('Bearer ')) return null;
+  const value = header.slice(7).trim();
+  const record = tokens.get(value);
+  if (!record) return null;
+  if (record.expiresAt <= Date.now()) {
+    tokens.delete(value);
+    return null;
+  }
+  return { token: value, ...record };
+};
+
 const requireAuth = (req, res, next) => {
   if (req.session && req.session.admin) return next();
+  if (readToken(req)) return next();
   res.status(401).json({ error: 'unauthorized' });
 };
 
@@ -246,17 +295,22 @@ app.post('/api/login', limitLogin, (req, res) => {
     req.session.user = result.record.username || 'staff';
     req.session.createdAt = Date.now();
     req.session.save(() => {
+      const token = issueToken(result.record);
       logSecurity('login_success', req, { discordId: result.record.discordId });
-      res.json({ ok: true, user: req.session.user });
+      res.json({ ok: true, user: req.session.user, token });
     });
   });
 });
 
 app.post('/api/logout', (req, res) => {
+  const bearer = readToken(req);
+  if (bearer) tokens.delete(bearer.token);
   req.session.destroy(() => res.json({ ok: true }));
 });
 
 app.get('/api/session', (req, res) => {
+  const bearer = readToken(req);
+  if (bearer) return res.json({ admin: true, user: bearer.user });
   const admin = !!(req.session && req.session.admin);
   res.json({ admin, user: admin ? req.session.user || 'staff' : null });
 });

@@ -11,10 +11,16 @@ const path = require('path');
 const LOG = path.join(os.tmpdir(), 'opencode', 'tunnel.err');
 const OUT = path.join(__dirname, '..', 'panel-url.txt');
 
-let log = '';
-try {
-  log = fs.readFileSync(LOG, 'utf8');
-} catch {
+const readIf = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+const log = readIf(LOG) + readIf(LOG.replace(/\.err$/, '.out'));
+if (!log) {
   console.log('no tunnel log found — keeping existing panel-url.txt');
   process.exit(0);
 }

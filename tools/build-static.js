@@ -18,6 +18,7 @@ const entries = [
   'index.html',
   'style.css',
   'app.js',
+  'logos.js',
   'robots.txt',
   'admin.html',
   'admin.css',
@@ -74,12 +75,18 @@ fs.writeFileSync(
   'window.ANONIMAL_API = ' + JSON.stringify(panelOrigin) + ';\n',
 );
 
-const assetDir = path.join(PUBLIC_DIR, 'assets');
-if (fs.existsSync(assetDir)) {
-  for (const file of fs.readdirSync(assetDir)) {
-    copy(path.join(assetDir, file), path.join(OUT_DIR, 'assets', file));
+const copyDir = (from, to) => {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyDir(source, target);
+    else copy(source, target);
   }
-}
+};
+
+const assetDir = path.join(PUBLIC_DIR, 'assets');
+if (fs.existsSync(assetDir)) copyDir(assetDir, path.join(OUT_DIR, 'assets'));
 
 let releases = [];
 try {
@@ -92,6 +99,13 @@ try {
 // their download links point back at it; small ones ship with the static site.
 const MAX_STATIC_BYTES = 95 * 1024 * 1024;
 
+const safeName = (name) =>
+  String(name || 'download.bin')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .trim() || 'download.bin';
+
+const usedNames = new Set();
+
 const exported = releases.map((release) => {
   const { filename, ...rest } = release;
   const source = filename ? path.join(UPLOAD_DIR, filename) : null;
@@ -100,8 +114,13 @@ const exported = releases.map((release) => {
   const fits = exists && size <= MAX_STATIC_BYTES;
 
   if (fits) {
-    copy(source, path.join(OUT_DIR, 'files', filename));
-    return { ...rest, file: 'files/' + filename };
+    // Clean, human filename: no random prefix in the download dialog.
+    let name = safeName(release.originalName || filename);
+    if (usedNames.has(name)) name = release.id.slice(0, 6) + '-' + name;
+    usedNames.add(name);
+
+    copy(source, path.join(OUT_DIR, 'files', name));
+    return { ...rest, file: 'files/' + encodeURIComponent(name), downloadName: name };
   }
 
   const remote = panelOrigin ? panelOrigin + '/download/' + release.id : null;

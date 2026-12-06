@@ -77,14 +77,45 @@ const make = (tag, cls, text) => {
   return node;
 };
 
+const findLogo = (text) => {
+  const hay = String(text || '').toLowerCase();
+  const brands = window.ANONIMAL_LOGOS || [];
+  for (const brand of brands) {
+    if (brand.match.some((word) => hay.includes(word))) return brand.file;
+  }
+  return '';
+};
+
 const cardFor = (release, index) => {
   const card = make('article', 'card');
   card.style.setProperty('--i', String(Math.min(index, 14)));
 
-  const top = make('div', 'card-top');
+  const head = make('div', 'card-head');
+  const logo = make('div', 'card-logo');
+  const brand = findLogo(release.title + ' ' + (release.description || ''));
+
+  if (brand) {
+    const img = new Image();
+    img.src = brand;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.width = 44;
+    img.height = 44;
+    img.addEventListener('error', () => {
+      logo.classList.remove('has-image');
+      logo.textContent = String(release.title || '?').trim().charAt(0).toUpperCase();
+    });
+    logo.classList.add('has-image');
+    logo.append(img);
+  } else {
+    logo.textContent = String(release.title || '?').trim().charAt(0).toUpperCase();
+  }
+
+  const tags = make('div', 'card-tags');
   const chip = make('span', 'chip', release.category || 'other');
   const size = make('span', 'size', fmtBytes(release.size));
-  top.append(chip, size);
+  tags.append(chip, size);
+  head.append(logo, tags);
 
   const title = make('h3', null, release.title || 'untitled');
 
@@ -103,12 +134,13 @@ const cardFor = (release, index) => {
   dl.href = release.file
     ? release.file
     : release.download || '/download/' + encodeURIComponent(release.id);
+  if (release.downloadName) dl.setAttribute('download', release.downloadName);
   dl.innerHTML =
     'download <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>';
 
   foot.append(meta, dl);
 
-  card.append(top, title);
+  card.append(head, title);
   if (release.description) card.append(desc);
   card.append(hash, foot);
   return card;

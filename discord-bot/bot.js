@@ -107,97 +107,9 @@ const errorText = (error) => {
 // Owner only. Nobody else can mint a key, regardless of role or channel access.
 const canUsePanel = (member) => Boolean(member && member.roles && ownerId && member.id === ownerId);
 
-/* ---------- talk ---------- */
+/* ---------- talk (speak as the bot) ---------- */
 
-const AI_KEY = process.env.AI_API_KEY || '';
-const AI_BASE = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-const AI_MODEL = process.env.AI_MODEL || 'gpt-4o-mini';
 const talkCooldown = new Map();
-
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
-
-const TALK = {
-  hello: [
-    'yo. what are we doing today',
-    'hey. bench is open, mouth is too',
-    'oi. talk to me',
-    'sup. say something interesting',
-  ],
-  who: [
-    'i am Anonimal — the part of the internet that does not ask for your email',
-    'a voice in your server that does not need a reason',
-    'just a bot with opinions and nowhere else to be',
-  ],
-  how: [
-    'running clean. nobody has broken me today, which is suspicious',
-    'fine. slightly feral. the usual',
-    'good enough to answer this, which is the bar',
-  ],
-  thanks: [
-    'any time. literally, i live here',
-    'noted. do not make it weird',
-    'you are welcome, i guess',
-  ],
-  bye: [
-    'later. do not download anything stupid',
-    'go on then. i will be here',
-    'bye. close the door on your way out',
-  ],
-  generic: [
-    'that is a thought. i respect it',
-    'i hear you. no notes',
-    'bold of you to say that to a bot with no consequences',
-    'say more, i am listening',
-    'noted, filed, ignored affectionately',
-    'that is either profound or nothing. i will allow both',
-    'hm. real',
-    'you are talking to a program and it is working. wild',
-    'i would argue but you are doing fine on your own',
-    'sounds like a you problem with a me solution',
-  ],
-};
-
-const talkReply = (text) => {
-  const t = String(text || '').toLowerCase();
-  if (/^(hi|hey|hello|yo|sup|heya|hiya)\b/.test(t)) return pick(TALK.hello);
-  if (t.includes('who are you') || t.includes('what are you')) return pick(TALK.who);
-  if (t.includes('how are you') || t.includes('how you doing')) return pick(TALK.how);
-  if (t.includes('thank')) return pick(TALK.thanks);
-  if (/^(bye|cya|see ya|later|gn)\b/.test(t)) return pick(TALK.bye);
-  return pick(TALK.generic);
-};
-
-const aiTalk = async (message) => {
-  if (!AI_KEY) return talkReply(message);
-
-  const res = await fetch(AI_BASE + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer ' + AI_KEY,
-    },
-    body: JSON.stringify({
-      model: AI_MODEL,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are Anonimal, a dry, cheeky Discord bot in a reverse-engineering community. ' +
-            'Keep replies to one or two short sentences. No emojis, no corporate tone, no disclaimers.',
-        },
-        { role: 'user', content: message },
-      ],
-      max_tokens: 120,
-      temperature: 0.9,
-    }),
-    signal: AbortSignal.timeout(15000),
-  });
-
-  if (!res.ok) return talkReply(message);
-  const data = await res.json().catch(() => ({}));
-  const reply = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  return reply ? reply.trim().slice(0, 900) : talkReply(message);
-};
 
 /* ---------- panel message ---------- */
 
@@ -259,7 +171,7 @@ const panelCommand = new SlashCommandBuilder()
 
 const talkCommand = new SlashCommandBuilder()
   .setName('talk')
-  .setDescription('Just talk')
+  .setDescription('Say something as the bot')
   .setDMPermission(false)
   .addStringOption((option) =>
     option
@@ -392,23 +304,32 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isChatInputCommand() && interaction.commandName === 'talk') {
-      const message = interaction.options.getString('message', true);
+      if (!ownerId || interaction.user.id !== ownerId) {
+        return interaction.reply({ content: 'That one is private.', flags: MessageFlags.Ephemeral });
+      }
+
+      const message = interaction.options.getString('message', true).slice(0, 1900);
 
       const now = Date.now();
       const last = talkCooldown.get(interaction.user.id) || 0;
-      if (now - last < 4000) {
-        return interaction.reply({ content: 'give it a second.', flags: MessageFlags.Ephemeral });
+      if (now - last < 1500) {
+        return interaction.reply({ content: 'slow down.', flags: MessageFlags.Ephemeral });
       }
       talkCooldown.set(interaction.user.id, now);
 
-      await interaction.deferReply();
-      let reply;
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
       try {
-        reply = await aiTalk(message);
-      } catch {
-        reply = talkReply(message);
+        await interaction.channel.send({
+          content: message,
+          allowedMentions: { parse: [] },
+        });
+      } catch (error) {
+        console.error('[bot] /talk send failed:', error.message);
+        return interaction.editReply('could not send that here.');
       }
-      return interaction.editReply(reply.slice(0, 1900));
+
+      return interaction.editReply('sent.');
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {

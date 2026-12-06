@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   Client,
@@ -15,7 +16,19 @@ const {
 } = require('discord.js');
 require('dotenv').config();
 
-const TOKEN = process.env.DISCORD_TOKEN || '';
+const TOKEN_FILE =
+  process.env.DISCORD_TOKEN_FILE ||
+  path.join(process.env.LOCALAPPDATA || os.homedir(), 'anonimal', 'discord.token');
+
+const readTokenFile = () => {
+  try {
+    return fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  } catch {
+    return '';
+  }
+};
+
+const TOKEN = process.env.DISCORD_TOKEN || readTokenFile() || '';
 const CLIENT_ID = process.env.CLIENT_ID || '';
 const GUILD_ID = process.env.GUILD_ID || '';
 const API_URL = (process.env.API_URL || 'http://localhost:3000').replace(/\/+$/, '');
@@ -28,6 +41,10 @@ const PANEL_PUBLIC = isPublicUrl(PANEL_URL) ? PANEL_URL : '';
 const BOT_SECRET = process.env.BOT_SECRET || '';
 const OWNER_ID = process.env.OWNER_ID || '';
 const STAFF_ROLE_ID = process.env.STAFF_ROLE_ID || '';
+const STAFF_IDS = String(process.env.STAFF_IDS || '')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
 const COOLDOWN_MS = 10 * 1000;
 const TICK = String.fromCharCode(96);
 
@@ -92,13 +109,14 @@ const errorText = (error) => {
 
 /* ---------- access ---------- */
 
-// Inside the private channel, staff pass on channel permissions.
-// OWNER_ID always passes; STAFF_ROLE_ID, when set, is required for everyone else.
+// Default deny. Only the owner, an explicit STAFF_IDS entry, or a member with
+// STAFF_ROLE_ID may mint a key. Channel visibility is not authorisation.
 const canUsePanel = (member) => {
   if (!member || !member.roles) return false;
   if (member.id === ownerId) return true;
+  if (STAFF_IDS.includes(member.id)) return true;
   if (STAFF_ROLE_ID) return member.roles.cache.has(STAFF_ROLE_ID);
-  return true;
+  return false;
 };
 
 /* ---------- panel message ---------- */
@@ -216,6 +234,10 @@ const onReady = async () => {
     console.log('[bot] global commands cleared (guild-scoped only)');
   } catch (error) {
     console.error('[bot] command registration failed:', error.message);
+  }
+
+  if (!STAFF_IDS.length && !STAFF_ROLE_ID) {
+    console.log('[bot] no STAFF_IDS or STAFF_ROLE_ID — only the owner can mint keys');
   }
 
   if (!PANEL_PUBLIC) {

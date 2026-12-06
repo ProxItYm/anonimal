@@ -35,6 +35,8 @@ const CONFIG = {
   adminAllowlist: Array.isArray(FILE_CONFIG.adminAllowlist) ? FILE_CONFIG.adminAllowlist.map(String) : [],
 };
 
+const PANEL_PASSPHRASE = String(process.env.PANEL_PASSPHRASE || FILE_CONFIG.panelPassphrase || '');
+
 const CORS_ORIGINS = String(process.env.CORS_ORIGINS || 'https://proxitym.github.io')
   .split(',')
   .map((value) => value.trim())
@@ -98,7 +100,7 @@ const limitApi = (req, res, next) => {
 
 const limitLogin = (req, res, next) => {
   const ip = req.ip || 'unknown';
-  const perIp = hit('login', ip, 8, 10 * 60 * 1000);
+  const perIp = hit('login', ip, 20, 10 * 60 * 1000);
   const global = hit('login-global', 'all', 40, 10 * 60 * 1000);
   if (!perIp.allowed || !global.allowed) {
     res.set('Retry-After', String(perIp.retryAfter));
@@ -225,16 +227,25 @@ app.use(
 );
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny', index: 'index.html' }));
 
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 const tokens = new Map();
+const tokensByUser = new Map();
 
-const issueToken = (record) => {
+const fingerprint = (req) =>
+  crypto.createHash('sha256').update(String(req.get('user-agent') || '')).digest('hex');
+
+const issueToken = (record, req) => {
+  const previous = tokensByUser.get(String(record.discordId));
+  if (previous) tokens.delete(previous);
+
   const token = crypto.randomBytes(32).toString('hex');
   tokens.set(token, {
     user: record.username || 'staff',
-    discordId: record.discordId,
+    discordId: String(record.discordId),
+    fp: fingerprint(req),
     expiresAt: Date.now() + TOKEN_TTL_MS,
   });
+  tokensByUser.set(String(record.discordId), token);
   return token;
 };
 
@@ -246,6 +257,13 @@ const readToken = (req) => {
   if (!record) return null;
   if (record.expiresAt <= Date.now()) {
     tokens.delete(value);
+    tokensByUser.delete(record.discordId);
+    return null;
+  }
+  if (record.fp !== fingerprint(req)) {
+    tokens.delete(value);
+    tokensByUser.delete(record.discordId);
+    logSecurity('token_fingerprint_mismatch', req, { discordId: record.discordId });
     return null;
   }
   return { token: value, ...record };
@@ -276,10 +294,48 @@ const requireBot = (req, res, next) => {
 
 /* ---------- auth routes ---------- */
 
+const passphraseOk = (given) => {
+  if (!PANEL_PASSPHRASE) return true;
+  const supplied = Buffer.from(String(given || ''), 'utf8');
+  const expected = Buffer.from(PANEL_PASSPHRASE, 'utf8');
+  return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+};
+
+const LOGIN_LOCK_KEY = 'login-lock';
+const loginBreaker = () => {
+  const entry = buckets.get(LOGIN_LOCK_KEY);
+  if (entry && entry.resetAt > Date.now()) return true;
+  return false;
+};
+
+app.get('/api/panel-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ passphraseRequired: Boolean(PANEL_PASSPHRASE), lockdown: false });
+});
+
 app.post('/api/login', limitLogin, (req, res) => {
-  const { key } = req.body || {};
+  if (loginBreaker()) {
+    logSecurity('login_lockdown', req);
+    return res.status(429).json({ error: 'panel locked for a few minutes after repeated failures' });
+  }
+
+  const { key, passphrase } = req.body || {};
   if (typeof key !== 'string' || key.trim().length < 8) {
     return res.status(400).json({ error: 'key required' });
+  }
+
+  if (!passphraseOk(passphrase)) {
+    const failures = (buckets.get('login-failures') || { count: 0, resetAt: Date.now() + 600000 });
+    const entry = failures.resetAt > Date.now()
+      ? { count: failures.count + 1, resetAt: failures.resetAt }
+      : { count: 1, resetAt: Date.now() + 600000 };
+    if (entry.count >= 25) {
+      buckets.set(LOGIN_LOCK_KEY, { count: 1, resetAt: Date.now() + 10 * 60 * 1000 });
+      logSecurity('login_lockdown_triggered', req, { failures: entry.count });
+    }
+    buckets.set('login-failures', entry);
+    logSecurity('login_failed', req, { reason: 'passphrase' });
+    return res.status(401).json({ error: 'invalid credentials' });
   }
 
   const result = keys.consume(key);
@@ -295,7 +351,7 @@ app.post('/api/login', limitLogin, (req, res) => {
     req.session.user = result.record.username || 'staff';
     req.session.createdAt = Date.now();
     req.session.save(() => {
-      const token = issueToken(result.record);
+      const token = issueToken(result.record, req);
       logSecurity('login_success', req, { discordId: result.record.discordId });
       res.json({ ok: true, user: req.session.user, token });
     });
@@ -304,7 +360,10 @@ app.post('/api/login', limitLogin, (req, res) => {
 
 app.post('/api/logout', (req, res) => {
   const bearer = readToken(req);
-  if (bearer) tokens.delete(bearer.token);
+  if (bearer) {
+    tokens.delete(bearer.token);
+    tokensByUser.delete(bearer.discordId);
+  }
   req.session.destroy(() => res.json({ ok: true }));
 });
 
@@ -387,6 +446,12 @@ app.post('/api/upload', requireAuth, upload.single('file'), (req, res) => {
   const releases = readReleases();
   releases.unshift(release);
   writeReleases(releases);
+  const actor = readToken(req);
+  logSecurity('release_upload', req, {
+    id: release.id,
+    size: release.size,
+    by: actor ? actor.user : (req.session && req.session.user) || 'session',
+  });
   res.json({ ok: true, release: publicRelease(release) });
 });
 
@@ -414,6 +479,11 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
   const [release] = releases.splice(idx, 1);
   fs.unlink(path.join(UPLOAD_DIR, release.filename), () => {});
   writeReleases(releases);
+  const actor = readToken(req);
+  logSecurity('release_delete', req, {
+    id: release.id,
+    by: actor ? actor.user : (req.session && req.session.user) || 'session',
+  });
   res.json({ ok: true });
 });
 

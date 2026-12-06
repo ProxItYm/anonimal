@@ -27,6 +27,8 @@
     loginBtn: $('login-btn'),
     loginError: $('login-error'),
     key: $('key'),
+    passphrase: $('passphrase'),
+    passphraseField: $('passphrase-field'),
     logout: $('logout'),
     sessionUser: $('session-user'),
     uploadForm: $('upload-form'),
@@ -376,6 +378,16 @@
 
   /* ---------- auth ---------- */
 
+  const loadPanelConfig = async () => {
+    try {
+      const res = await api('/api/panel-config', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      ui.passphraseField.hidden = !data.passphraseRequired;
+    } catch {
+      ui.passphraseField.hidden = true;
+    }
+  };
+
   const checkSession = async () => {
     try {
       const res = await api('/api/session', { headers: { Accept: 'application/json' } });
@@ -398,7 +410,10 @@
       const res = await api('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ key: ui.key.value.trim() }),
+        body: JSON.stringify({
+          key: ui.key.value.trim(),
+          passphrase: ui.passphrase.value,
+        }),
       });
 
       if (res.ok) {
@@ -477,5 +492,6 @@
     });
   });
 
+  loadPanelConfig();
   checkSession();
 })();

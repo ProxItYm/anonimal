@@ -77,6 +77,11 @@
           <p class="field-hint">Get one from the staff panel in Discord. Each key works once.</p>
         </div>
 
+        <div class="field" id="passphrase-field" hidden>
+          <label for="passphrase">Staff passphrase</label>
+          <input class="input" id="passphrase" type="password" placeholder="Enter the staff passphrase" autocomplete="off" spellcheck="false">
+        </div>
+
         <p class="alert" id="login-error" hidden>Invalid or already used key.</p>
 
         <button class="btn btn-block" id="login-btn" type="submit">Unlock console</button>

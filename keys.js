@@ -79,7 +79,7 @@ const create = ({ discordId, username = '', ttlHours = DEFAULT_TTL_HOURS, replac
 };
 
 // Single use: a valid key is removed the moment it is redeemed.
-const consume = (raw) => {
+const consume = (raw, { onlyDiscordId } = {}) => {
   const digest = hash(raw);
   const now = Date.now();
   const list = load();
@@ -88,6 +88,10 @@ const consume = (raw) => {
   if (index === -1) return { ok: false, reason: 'invalid' };
 
   const record = list[index];
+
+  if (onlyDiscordId && String(record.discordId) !== String(onlyDiscordId)) {
+    return { ok: false, reason: 'forbidden' };
+  }
 
   if (!(expiryOf(record) > now)) {
     list.splice(index, 1);

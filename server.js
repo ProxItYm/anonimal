@@ -36,6 +36,7 @@ const CONFIG = {
 };
 
 const PANEL_PASSPHRASE = String(process.env.PANEL_PASSPHRASE || FILE_CONFIG.panelPassphrase || '');
+const OWNER_DISCORD_ID = String(process.env.OWNER_ID || FILE_CONFIG.ownerDiscordId || '');
 
 const CORS_ORIGINS = String(process.env.CORS_ORIGINS || 'https://proxitym.github.io')
   .split(',')
@@ -338,7 +339,7 @@ app.post('/api/login', limitLogin, (req, res) => {
     return res.status(401).json({ error: 'invalid credentials' });
   }
 
-  const result = keys.consume(key);
+  const result = keys.consume(key, { onlyDiscordId: OWNER_DISCORD_ID || undefined });
   if (!result.ok) {
     logSecurity('login_failed', req, { reason: result.reason });
     return res.status(401).json({ error: 'invalid or expired key' });

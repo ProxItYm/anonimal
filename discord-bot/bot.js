@@ -40,11 +40,6 @@ const isPublicUrl = (value) =>
 const PANEL_PUBLIC = isPublicUrl(PANEL_URL) ? PANEL_URL : '';
 const BOT_SECRET = process.env.BOT_SECRET || '';
 const OWNER_ID = process.env.OWNER_ID || '';
-const STAFF_ROLE_ID = process.env.STAFF_ROLE_ID || '';
-const STAFF_IDS = String(process.env.STAFF_IDS || '')
-  .split(',')
-  .map((value) => value.trim())
-  .filter(Boolean);
 const COOLDOWN_MS = 10 * 1000;
 const TICK = String.fromCharCode(96);
 
@@ -109,23 +104,16 @@ const errorText = (error) => {
 
 /* ---------- access ---------- */
 
-// Default deny. Only the owner, an explicit STAFF_IDS entry, or a member with
-// STAFF_ROLE_ID may mint a key. Channel visibility is not authorisation.
-const canUsePanel = (member) => {
-  if (!member || !member.roles) return false;
-  if (member.id === ownerId) return true;
-  if (STAFF_IDS.includes(member.id)) return true;
-  if (STAFF_ROLE_ID) return member.roles.cache.has(STAFF_ROLE_ID);
-  return false;
-};
+// Owner only. Nobody else can mint a key, regardless of role or channel access.
+const canUsePanel = (member) => Boolean(member && member.roles && ownerId && member.id === ownerId);
 
 /* ---------- panel message ---------- */
 
 const panelPayload = () => {
   const embed = new EmbedBuilder()
     .setColor(0x2b2d31)
-    .setTitle('Staff account panel')
-    .setDescription('One-time access keys for the Anonimal staff console.')
+    .setTitle('Anonimal panel')
+    .setDescription('One-time access keys for the Anonimal console.')
     .addFields(
       {
         name: 'Generate key',
@@ -236,9 +224,7 @@ const onReady = async () => {
     console.error('[bot] command registration failed:', error.message);
   }
 
-  if (!STAFF_IDS.length && !STAFF_ROLE_ID) {
-    console.log('[bot] no STAFF_IDS or STAFF_ROLE_ID — only the owner can mint keys');
-  }
+  console.log('[bot] key issuing is owner-only (' + (ownerId || 'unresolved') + ')');
 
   if (!PANEL_PUBLIC) {
     console.log('[bot] PANEL_URL is not a public address — panel will omit the sign-in link');
@@ -303,7 +289,7 @@ client.on('interactionCreate', async (interaction) => {
 
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {
       if (!canUsePanel(interaction.member)) {
-        return interaction.reply({ content: 'This panel is for staff only.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'This panel is private.', flags: MessageFlags.Ephemeral });
       }
 
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });

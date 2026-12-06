@@ -56,6 +56,17 @@ index = index
 
 fs.writeFileSync(indexPath, index);
 
+// Cache-bust the console assets too.
+const adminPath = path.join(OUT_DIR, 'admin.html');
+if (fs.existsSync(adminPath)) {
+  const admin = fs
+    .readFileSync(adminPath, 'utf8')
+    .replace(/href="admin\.css"/g, 'href="admin.css?v=' + stamp + '"')
+    .replace(/src="api\.js"/g, 'src="api.js?v=' + stamp + '"')
+    .replace(/src="admin\.js"/g, 'src="admin.js?v=' + stamp + '"');
+  fs.writeFileSync(adminPath, admin);
+}
+
 // The staff console is a static page on this site; it talks to the panel API
 // over HTTPS with a bearer token issued at sign-in.
 fs.writeFileSync(

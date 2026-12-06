@@ -389,6 +389,11 @@ app.post('/api/bot/key', requireBot, (req, res) => {
     return res.status(400).json({ error: 'valid discordId required' });
   }
 
+  if (OWNER_DISCORD_ID && String(discordId) !== OWNER_DISCORD_ID) {
+    logSecurity('bot_key_forbidden', req, { discordId: String(discordId) });
+    return res.status(403).json({ error: 'keys are owner-only' });
+  }
+
   const ttlHours = Number(CONFIG.keyTtlHours) > 0 ? Number(CONFIG.keyTtlHours) : keys.DEFAULT_TTL_HOURS;
   const created = keys.create({
     discordId: String(discordId),

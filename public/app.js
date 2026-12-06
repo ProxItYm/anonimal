@@ -166,7 +166,24 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+// GitHub Pages has no backend: read the snapshot built by tools/build-static.js.
+const STATIC_HOST =
+  location.protocol === 'file:' ||
+  /(^|\.)github\.io$/i.test(location.hostname);
+
+const readStatic = async () => {
+  try {
+    const res = await fetch('releases.json', { headers: { Accept: 'application/json' } });
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+};
+
 const loadReleases = async () => {
+  if (STATIC_HOST) return readStatic();
+
   try {
     const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('api ' + res.status);
@@ -174,18 +191,16 @@ const loadReleases = async () => {
     if (Array.isArray(data)) return data;
     throw new Error('bad payload');
   } catch {
-    // Static hosting (GitHub Pages): same-origin JSON snapshot built by tools/build-static.js
-    try {
-      const res = await fetch('releases.json', { headers: { Accept: 'application/json' } });
-      const data = await res.json();
-      return Array.isArray(data) ? data : [];
-    } catch {
-      return [];
-    }
+    return readStatic();
   }
 };
 
 (async () => {
+  if (STATIC_HOST) {
+    // No staff console behind a static host.
+    document.querySelectorAll('a[href="admin.html"]').forEach((link) => link.remove());
+  }
+
   releases = await loadReleases();
   render();
 })();

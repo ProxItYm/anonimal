@@ -1,0 +1,31 @@
+# Legacy — starts the panel and the Discord bot at logon.
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$log = Join-Path $root 'startup.log'
+
+function Write-Log($message) {
+  try { Add-Content -Path $log -Value ((Get-Date).ToString('s') + ' ' + $message) } catch {}
+}
+
+Set-Location $root
+
+$server = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object { $_.CommandLine -like '*server.js*' }
+
+if (-not $server) {
+  Start-Process -FilePath 'node' -ArgumentList 'server.js' -WorkingDirectory $root -WindowStyle Hidden
+  Write-Log 'started panel'
+} else {
+  Write-Log 'panel already running'
+}
+
+Start-Sleep -Seconds 3
+
+$bot = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object { $_.CommandLine -like '*bot.js*' }
+
+if (-not $bot) {
+  Start-Process -FilePath 'node' -ArgumentList 'bot.js' -WorkingDirectory (Join-Path $root 'discord-bot') -WindowStyle Hidden
+  Write-Log 'started bot'
+} else {
+  Write-Log 'bot already running'
+}

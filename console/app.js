@@ -301,6 +301,29 @@
     for (const el of [ui.title, ui.version, ui.cat, ui.description, ui.file]) el.disabled = busy;
   };
 
+  const sendLogo = async () => {
+    const input = $('logo-file');
+    const file = input && input.files && input.files[0];
+    if (!file) return '';
+
+    const fd = new FormData();
+    fd.append('logo', file);
+
+    const res = await fetch(API_BASE + '/api/logo', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: fd,
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'logo upload failed');
+    }
+
+    const data = await res.json();
+    return data.file || '';
+  };
+
   const uploadChunked = async (file, meta) => {
     const headers = { Authorization: 'Bearer ' + token };
     setUploading(true);
@@ -348,7 +371,7 @@
     }
   };
 
-  const upload = (event) => {
+  const upload = async (event) => {
     event.preventDefault();
     if (state.uploading) return;
 
@@ -367,6 +390,14 @@
       return;
     }
 
+    let logoFile = '';
+    try {
+      logoFile = await sendLogo();
+    } catch (error) {
+      toast(error.message || 'logo upload failed', 'err');
+      return;
+    }
+
     // Anything over 80 MB goes in chunks: no single-request proxy limit.
     if (file.size > 80 * 1024 * 1024) {
       uploadChunked(file, {
@@ -375,7 +406,7 @@
         category: ui.cat.value,
         description: ui.description.value,
         downloadName: $('download-name') ? $('download-name').value.trim() : '',
-        logo: $('logo') ? $('logo').value.trim() : '',
+        logoFile,
       });
       return;
     }
@@ -386,7 +417,7 @@
     fd.append('category', ui.cat.value);
     fd.append('description', ui.description.value);
     fd.append('downloadName', $('download-name') ? $('download-name').value.trim() : '');
-    fd.append('logo', $('logo') ? $('logo').value.trim() : '');
+    fd.append('logoFile', logoFile);
     fd.append('file', file);
 
     const xhr = new XMLHttpRequest();

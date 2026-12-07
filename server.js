@@ -179,6 +179,22 @@ const csrfGuard = (req, res, next) => {
 
 /* ---------- app ---------- */
 
+fs.mkdirSync(path.join(UPLOAD_DIR, 'logos'), { recursive: true });
+
+const logoStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, path.join(UPLOAD_DIR, 'logos')),
+  filename: (req, file, cb) => {
+    const ext = (path.extname(file.originalname) || '.png').toLowerCase().replace(/[^.a-z0-9]/g, '');
+    cb(null, crypto.randomBytes(8).toString('hex') + ext.slice(0, 6));
+  },
+});
+
+const logoUpload = multer({
+  storage: logoStorage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => cb(null, String(file.mimetype || '').startsWith('image/')),
+});
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) =>
@@ -470,6 +486,19 @@ app.post('/api/bot/revoke', requireBot, (req, res) => {
 
 /* ---------- releases ---------- */
 
+app.post('/api/logo', requireAuth, logoUpload.single('logo'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'image required (max 5mb)' });
+  res.json({ ok: true, file: req.file.filename });
+});
+
+app.get('/logos/:file', (req, res) => {
+  const name = path.basename(String(req.params.file || ''));
+  if (!name || name.startsWith('.')) return res.status(404).end();
+  const filePath = path.join(UPLOAD_DIR, 'logos', name);
+  if (!fs.existsSync(filePath)) return res.status(404).end();
+  res.sendFile(filePath);
+});
+
 const finalizeRelease = async ({ req, fields, filePath, originalName, size }) => {
   const sha256 = await sha256File(filePath);
   const release = {
@@ -490,6 +519,11 @@ const finalizeRelease = async ({ req, fields, filePath, originalName, size }) =>
 
   const logo = String(fields.logo || '').trim().slice(0, 300);
   if (/^(https?:\/\/|\/)/i.test(logo)) release.logo = logo;
+
+  const logoFile = path.basename(String(fields.logoFile || '').trim());
+  if (logoFile && fs.existsSync(path.join(UPLOAD_DIR, 'logos', logoFile))) {
+    release.logoFile = logoFile;
+  }
 
   const releases = readReleases();
   releases.unshift(release);

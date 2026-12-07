@@ -107,12 +107,18 @@ const safeName = (name) =>
 
 const usedNames = new Set();
 
+const LOGO_DIR = path.join(UPLOAD_DIR, 'logos');
+if (fs.existsSync(LOGO_DIR)) copyDir(LOGO_DIR, path.join(OUT_DIR, 'logos'));
+
 const exported = releases.map((release) => {
   const { filename, ...rest } = release;
   const source = filename ? path.join(UPLOAD_DIR, filename) : null;
   const exists = source && fs.existsSync(source);
   const size = exists ? fs.statSync(source).size : 0;
   const fits = exists && size <= MAX_STATIC_BYTES;
+  const logo = release.logoFile && fs.existsSync(path.join(LOGO_DIR, release.logoFile))
+    ? 'logos/' + encodeURIComponent(release.logoFile)
+    : release.logo || null;
 
   if (fits) {
     // Clean, human filename: no random prefix in the download dialog.
@@ -121,11 +127,11 @@ const exported = releases.map((release) => {
     usedNames.add(name);
 
     copy(source, path.join(OUT_DIR, 'files', name));
-    return { ...rest, file: 'files/' + encodeURIComponent(name), downloadName: name };
+    return { ...rest, logo, file: 'files/' + encodeURIComponent(name), downloadName: name };
   }
 
   const remote = panelOrigin ? panelOrigin + '/download/' + release.id : null;
-  return remote ? { ...rest, download: remote } : { ...rest };
+  return remote ? { ...rest, logo, download: remote } : { ...rest, logo };
 });
 
 fs.writeFileSync(path.join(OUT_DIR, 'releases.json'), JSON.stringify(exported, null, 2));

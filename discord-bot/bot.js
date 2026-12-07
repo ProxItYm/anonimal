@@ -4,6 +4,7 @@ const path = require('path');
 const {
   Client,
   GatewayIntentBits,
+  PermissionsBitField,
   REST,
   Routes,
   SlashCommandBuilder,
@@ -169,6 +170,54 @@ const panelCommand = new SlashCommandBuilder()
   .setDescription('Post the staff account panel in this channel')
   .setDMPermission(false);
 
+const roleallCommand = new SlashCommandBuilder()
+  .setName('roleall')
+  .setDescription('Give a role to every member')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addRoleOption((option) =>
+    option.setName('role').setDescription('Role to hand out').setRequired(true),
+  );
+
+const banCommand = new SlashCommandBuilder()
+  .setName('ban')
+  .setDescription('Ban a user by ID')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('Discord user ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
+const muteCommand = new SlashCommandBuilder()
+  .setName('mute')
+  .setDescription('Timeout a user and DM them')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('Discord user ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('duration').setDescription('30s, 10m, 2h, 1d (max 28d)').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
+const unmuteCommand = new SlashCommandBuilder()
+  .setName('unmute')
+  .setDescription('Remove a timeout from a user')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('User mention or ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
 const talkCommand = new SlashCommandBuilder()
   .setName('talk')
   .setDescription('Say something as the bot')
@@ -185,10 +234,25 @@ const inviteUrl =
   'https://discord.com/api/oauth2/authorize?client_id=' + CLIENT_ID +
   '&permissions=0&scope=bot%20applications.commands';
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const PREFIX_COMMANDS = String(process.env.PREFIX_COMMANDS || '').toLowerCase() === 'true';
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    ...(PREFIX_COMMANDS ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
+  ],
+});
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
-const commandBody = () => [panelCommand.toJSON(), talkCommand.toJSON()];
+const commandBody = () => [
+  panelCommand.toJSON(),
+  talkCommand.toJSON(),
+  roleallCommand.toJSON(),
+  banCommand.toJSON(),
+  muteCommand.toJSON(),
+  unmuteCommand.toJSON(),
+];
 
 const registerInGuild = async (guildId, label) => {
   await rest.put(Routes.applicationGuildCommands(CLIENT_ID, guildId), { body: commandBody() });
@@ -271,6 +335,246 @@ client.on('guildCreate', async (guild) => {
   }
 });
 
+/* ---------- prefix commands (Administrator only) ---------- */
+
+const PREFIX = ',';
+
+const parseDuration = (value) => {
+  const match = /^(\d+)(s|m|h|d)$/i.exec(String(value || '').trim());
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const ms = amount * { s: 1000, m: 60000, h: 3600000, d: 86400000 }[unit];
+  if (!ms || ms > 28 * 24 * 60 * 60 * 1000) return null;
+  return ms;
+};
+
+const parseUserId = (input) => {
+  const raw = String(input || '').trim();
+  const match = /^<@!?(\d+)>$/.exec(raw) || /^(\d{5,25})$/.exec(raw);
+  return match ? match[1] : '';
+};
+
+const resolveRole = async (guild, input) => {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+
+  const mention = /^<@&(\d+)>/.exec(raw);
+  if (mention) {
+    return guild.roles.cache.get(mention[1]) || guild.roles.fetch(mention[1]).catch(() => null);
+  }
+
+  if (/^\d{5,25}$/.test(raw)) {
+    return guild.roles.cache.get(raw) || guild.roles.fetch(raw).catch(() => null);
+  }
+
+  const name = raw.replace(/^@/, '').toLowerCase();
+  return (
+    guild.roles.cache.find((role) => role.name.toLowerCase() === name) ||
+    guild.roles.cache.find((role) => role.name.toLowerCase().includes(name)) ||
+    null
+  );
+};
+
+const applyRoleToAll = async (guild, role, onProgress) => {
+  const me = guild.members.me;
+
+  if (!me.permissions.has(PermissionsBitField.Flags.ManageRoles)) {
+    return { ok: false, error: 'i do not have Manage Roles.' };
+  }
+  if (role.managed) {
+    return { ok: false, error: 'that role is managed by an integration.' };
+  }
+  if (role.position >= me.roles.highest.position) {
+    return { ok: false, error: 'that role is above my highest role — move mine up.' };
+  }
+
+  const members = await guild.members.fetch();
+  const queue = [...members.values()].filter(
+    (member) => !member.user.bot && !member.roles.cache.has(role.id),
+  );
+
+  const total = queue.length;
+  if (!total) return { ok: true, added: 0, failed: 0, total: 0 };
+
+  let added = 0;
+  let failed = 0;
+  let lastError = '';
+  let handled = 0;
+
+  const worker = async () => {
+    while (queue.length) {
+      const member = queue.shift();
+      try {
+        await member.roles.add(role.id, 'roleall');
+        added += 1;
+      } catch (error) {
+        failed += 1;
+        lastError = error.message;
+      }
+      handled += 1;
+      if (onProgress && handled % 25 === 0) onProgress(handled, total);
+    }
+  };
+
+  await Promise.all(Array.from({ length: 10 }, worker));
+
+  return { ok: true, added, failed, total, lastError };
+};
+
+const isAdmin = (member) =>
+  Boolean(member && member.permissions && member.permissions.has(PermissionsBitField.Flags.Administrator));
+
+/* ---------- anti-invite filter ---------- */
+
+const ANTI_INVITE = String(process.env.ANTI_INVITE || 'true').toLowerCase() !== 'false';
+const INVITE_PATTERN = /(?:discord\.(?:gg|com\/invite|app\.com\/invite)|discordapp\.com\/invite)\/[a-z0-9-]+/i;
+
+client.on('messageCreate', async (message) => {
+  if (!ANTI_INVITE) return;
+  if (!message.guild || message.author.bot) return;
+  if (!INVITE_PATTERN.test(message.content)) return;
+  if (message.member && message.member.permissions.has(PermissionsBitField.Flags.Administrator)) return;
+
+  try {
+    await message.delete();
+  } catch {
+    return;
+  }
+
+  try {
+    const notice = await message.channel.send(
+      '<@' + message.author.id + '> discord invites are not allowed here.',
+    );
+    setTimeout(() => notice.delete().catch(() => {}), 5000);
+  } catch { /* ignore */ }
+});
+
+client.on('messageCreate', async (message) => {
+  try {
+    if (!PREFIX_COMMANDS) return;
+    if (!message.guild || message.author.bot) return;
+    if (!message.content.startsWith(PREFIX)) return;
+
+    const [name, ...args] = message.content.slice(PREFIX.length).trim().split(/\s+/);
+    const command = String(name || '').toLowerCase();
+    if (!['roleall', 'ban', 'mute', 'unmute'].includes(command)) return;
+
+    if (!isAdmin(message.member)) {
+      return message.reply('administrator only.');
+    }
+
+    if (command === 'roleall') {
+      const role = await resolveRole(message.guild, args.join(' '));
+      if (!role) return message.reply('usage: ,roleall <@role | role id | role name>');
+
+      const status = await message.reply('starting — ' + role.name + '…');
+      let lastUpdate = 0;
+
+      const result = await applyRoleToAll(message.guild, role, (handled, total) => {
+        const now = Date.now();
+        if (now - lastUpdate < 4000) return;
+        lastUpdate = now;
+        status.edit('working… ' + handled + '/' + total).catch(() => {});
+      });
+
+      if (!result.ok) return status.edit(result.error);
+      if (!result.total) return status.edit('everyone already has ' + role.name + '.');
+
+      return status.edit(
+        'done — ' + result.added + ' added' +
+          (result.failed ? ', ' + result.failed + ' failed (' + result.lastError + ')' : '') +
+          ' of ' + result.total + '.',
+      );
+    }
+
+    if (command === 'ban') {
+      const target = parseUserId(args[0]);
+      if (!target) return message.reply('usage: ,ban <@user | user id> [reason]');
+
+      const reason = args.slice(1).join(' ') || 'no reason given';
+
+      try {
+        await message.guild.members.ban(target, { reason: reason + ' — by ' + message.author.tag });
+      } catch (error) {
+        return message.reply('could not ban: ' + error.message);
+      }
+
+      try {
+        const user = await client.users.fetch(target);
+        await user.send('You were banned from ' + message.guild.name + '. Reason: ' + reason).catch(() => {});
+      } catch { /* ignore */ }
+
+      return message.channel.send('banned ' + target + ' — ' + reason);
+    }
+
+    if (command === 'unmute') {
+      const target = parseUserId(args[0]);
+      const reason = args.slice(1).join(' ') || 'no reason given';
+
+      if (!target) return message.reply('usage: ,unmute <@user | user id> [reason]');
+
+      let member;
+      try {
+        member = await message.guild.members.fetch(target);
+      } catch {
+        return message.reply('that user is not in the server.');
+      }
+
+      if (!member.moderatable) return message.reply('i cannot unmute that member (role hierarchy).');
+      if (!member.isCommunicationDisabled()) return message.reply('they are not muted.');
+
+      try {
+        await member.timeout(null, reason + ' — by ' + message.author.tag);
+      } catch (error) {
+        return message.reply('could not unmute: ' + error.message);
+      }
+
+      await member
+        .send('You were unmuted in ' + message.guild.name + '. Reason: ' + reason)
+        .catch(() => {});
+
+      return message.channel.send('unmuted ' + member.user.tag + ' — ' + reason);
+    }
+
+    if (command === 'mute') {
+      const target = parseUserId(args[0]);
+      const duration = parseDuration(args[1]);
+      const reason = args.slice(2).join(' ') || 'no reason given';
+
+      if (!target) {
+        return message.reply('usage: ,mute <@user | user id> <10m|1h|2d> <reason>');
+      }
+      if (!duration) return message.reply('duration must look like 30s, 10m, 2h or 1d (max 28d).');
+
+      let member;
+      try {
+        member = await message.guild.members.fetch(target);
+      } catch {
+        return message.reply('that user is not in the server.');
+      }
+
+      if (!member.moderatable) return message.reply('i cannot mute that member (role hierarchy).');
+
+      try {
+        await member.timeout(duration, reason + ' — by ' + message.author.tag);
+      } catch (error) {
+        return message.reply('could not mute: ' + error.message);
+      }
+
+      await member
+        .send(
+          'You were muted in ' + message.guild.name + ' for ' + args[1] + '.\nReason: ' + reason,
+        )
+        .catch(() => {});
+
+      return message.channel.send('muted ' + member.user.tag + ' for ' + args[1] + ' — ' + reason);
+    }
+  } catch (error) {
+    console.error('[bot] prefix command failed:', error);
+  }
+});
+
 client.on('interactionCreate', async (interaction) => {
   try {
     if (interaction.isChatInputCommand() && interaction.commandName === 'panel') {
@@ -301,6 +605,122 @@ client.on('interactionCreate', async (interaction) => {
       }
 
       return interaction.editReply(posted ? 'Panel refreshed in this channel.' : 'Panel posted in this channel.');
+    }
+
+    if (
+      interaction.isChatInputCommand() &&
+      ['roleall', 'ban', 'mute', 'unmute'].includes(interaction.commandName)
+    ) {
+      if (!isAdmin(interaction.member)) {
+        return interaction.reply({ content: 'administrator only.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (interaction.commandName === 'roleall') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const role = interaction.options.getRole('role');
+
+        let lastUpdate = 0;
+        const result = await applyRoleToAll(interaction.guild, role, (handled, total) => {
+          const now = Date.now();
+          if (now - lastUpdate < 4000) return;
+          lastUpdate = now;
+          interaction.editReply('working… ' + handled + '/' + total).catch(() => {});
+        });
+
+        if (!result.ok) return interaction.editReply(result.error);
+        if (!result.total) return interaction.editReply('everyone already has that role.');
+
+        return interaction.editReply(
+          'done — ' + result.added + ' added' +
+            (result.failed ? ', ' + result.failed + ' failed (' + result.lastError + ')' : '') +
+            ' of ' + result.total + '.',
+        );
+      }
+
+      if (interaction.commandName === 'ban') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const reason = interaction.options.getString('reason') || 'no reason given';
+
+        if (!target) return interaction.editReply('that is not a user id.');
+
+        try {
+          await interaction.guild.members.ban(target, {
+            reason: reason + ' — by ' + interaction.user.tag,
+          });
+        } catch (error) {
+          return interaction.editReply('could not ban: ' + error.message);
+        }
+
+        try {
+          const user = await client.users.fetch(target);
+          await user.send('You were banned from ' + interaction.guild.name + '. Reason: ' + reason).catch(() => {});
+        } catch { /* ignore */ }
+
+        return interaction.editReply('banned ' + target + ' — ' + reason);
+      }
+
+      if (interaction.commandName === 'unmute') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const reason = interaction.options.getString('reason') || 'no reason given';
+
+        if (!target) return interaction.editReply('that is not a user id.');
+
+        let member;
+        try {
+          member = await interaction.guild.members.fetch(target);
+        } catch {
+          return interaction.editReply('that user is not in the server.');
+        }
+
+        if (!member.moderatable) return interaction.editReply('i cannot unmute that member (role hierarchy).');
+        if (!member.isCommunicationDisabled()) return interaction.editReply('they are not muted.');
+
+        try {
+          await member.timeout(null, reason + ' — by ' + interaction.user.tag);
+        } catch (error) {
+          return interaction.editReply('could not unmute: ' + error.message);
+        }
+
+        await member
+          .send('You were unmuted in ' + interaction.guild.name + '. Reason: ' + reason)
+          .catch(() => {});
+
+        return interaction.editReply('unmuted ' + member.user.tag + ' — ' + reason);
+      }
+
+      if (interaction.commandName === 'mute') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const rawDuration = interaction.options.getString('duration', true).trim();
+        const reason = interaction.options.getString('reason') || 'no reason given';
+        const duration = parseDuration(rawDuration);
+
+        if (!target) return interaction.editReply('that is not a user id.');
+        if (!duration) return interaction.editReply('duration must look like 30s, 10m, 2h or 1d (max 28d).');
+
+        let member;
+        try {
+          member = await interaction.guild.members.fetch(target);
+        } catch {
+          return interaction.editReply('that user is not in the server.');
+        }
+
+        if (!member.moderatable) return interaction.editReply('i cannot mute that member (role hierarchy).');
+
+        try {
+          await member.timeout(duration, reason + ' — by ' + interaction.user.tag);
+        } catch (error) {
+          return interaction.editReply('could not mute: ' + error.message);
+        }
+
+        await member
+          .send('You were muted in ' + interaction.guild.name + ' for ' + rawDuration + '.\nReason: ' + reason)
+          .catch(() => {});
+
+        return interaction.editReply('muted ' + member.user.tag + ' for ' + rawDuration + ' — ' + reason);
+      }
     }
 
     if (interaction.isChatInputCommand() && interaction.commandName === 'talk') {

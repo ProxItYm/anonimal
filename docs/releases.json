@@ -1,5 +1,20 @@
 [
   {
+    "id": "0d5ccd83cd3f94e9",
+    "title": "Logo file test",
+    "version": "1.0",
+    "category": "tool",
+    "description": "tests image file",
+    "size": 512,
+    "sha256": "32beecb58a128af8248504600bd203dcc676adf41045300485655e6b8780a01d",
+    "date": "2026-12-07T20:39:56.513Z",
+    "originalName": "logotest.bin",
+    "downloadName": "LogoTest.bin",
+    "logoFile": "b4bb9da38878f50a.png",
+    "logo": "logos/b4bb9da38878f50a.png",
+    "file": "files/LogoTest.bin"
+  },
+  {
     "id": "76cffe7f6824997d",
     "title": "Legacy HWID Spoofer",
     "version": "1.0",
@@ -10,6 +25,7 @@
     "date": "2026-12-07T20:09:40.072Z",
     "originalName": "LegacySpoofer.zip",
     "downloadName": "Legacy Spoofer.zip",
+    "logo": null,
     "file": "files/Legacy%20Spoofer.zip"
   },
   {
@@ -23,6 +39,7 @@
     "date": "2026-12-06T17:51:50.862Z",
     "originalName": "Udness.rar",
     "downloadName": "Potassium.rar",
+    "logo": null,
     "file": "files/Potassium.rar"
   }
 ]

@@ -93,7 +93,8 @@ const cardFor = (release, index) => {
   const head = make('div', 'card-head');
   const logo = make('div', 'card-logo');
   const cleanTitle = String(release.title || '').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
-  const brand = release.logo || findLogo(cleanTitle) || findLogo(release.description);
+  const storedLogo = release.logo || (release.logoFile ? 'logos/' + release.logoFile : '');
+  const brand = storedLogo || findLogo(cleanTitle) || findLogo(release.description);
 
   if (brand) {
     const img = new Image();

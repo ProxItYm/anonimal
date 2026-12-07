@@ -1,5 +1,5 @@
 window.ANONIMAL_LOGOS = [
-  { file: 'assets/logos/potassium.png', match: ['potassium'] },
+  { file: 'assets/logos/potassium-plain.png', match: ['potassium'] },
   { file: 'assets/logos/roblox.png', match: ['roblox'] },
   { file: 'assets/logos/photoshop.png', match: ['photoshop'] },
   { file: 'assets/logos/aftereffects.png', match: ['after effects', 'aftereffects'] },

@@ -345,8 +345,11 @@ const parseDuration = (value) => {
   const amount = Number(match[1]);
   const unit = match[2].toLowerCase();
   const ms = amount * { s: 1000, m: 60000, h: 3600000, d: 86400000 }[unit];
-  if (!ms || ms > 28 * 24 * 60 * 60 * 1000) return null;
-  return ms;
+  if (!ms || ms <= 0) return null;
+
+  // Discord rejects a timeout that lands even a second past 28 days.
+  const MAX_TIMEOUT = 28 * 24 * 60 * 60 * 1000 - 60 * 1000;
+  return Math.min(ms, MAX_TIMEOUT);
 };
 
 const parseUserId = (input) => {
@@ -424,6 +427,52 @@ const applyRoleToAll = async (guild, role, onProgress) => {
 
 const isAdmin = (member) =>
   Boolean(member && member.permissions && member.permissions.has(PermissionsBitField.Flags.Administrator));
+
+/* ---------- welcome ---------- */
+
+const WELCOME_CHANNEL_ID = process.env.WELCOME_CHANNEL_ID || '1579904977151860807';
+const WELCOME_BANNER =
+  process.env.WELCOME_BANNER_URL ||
+  'https://proxitym.github.io/anonimal/assets/banner.png';
+
+client.on('guildMemberAdd', async (member) => {
+  try {
+    const channel = await client.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
+    if (!channel || !channel.isTextBased()) {
+      console.log('[bot] welcome channel not reachable');
+      return;
+    }
+
+    const created = Math.floor(member.user.createdTimestamp / 1000);
+
+    const embed = new EmbedBuilder()
+      .setColor(0x8b7dff)
+      .setTitle('Welcome to Legacy')
+      .setDescription(
+        'Hey <@' + member.id + '>, welcome in.\n\n' +
+        'You are member **#' + member.guild.memberCount + '**.',
+      )
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .setImage(WELCOME_BANNER)
+      .addFields(
+        {
+          name: 'Start here',
+          value: 'Grab a release from [the site](https://proxitym.github.io/anonimal/), read the rules, then say hi.',
+        },
+        { name: 'Account age', value: '<t:' + created + ':R>', inline: true },
+      )
+      .setFooter({ text: member.user.tag })
+      .setTimestamp();
+
+    await channel.send({
+      content: '<@' + member.id + '>',
+      embeds: [embed],
+      allowedMentions: { users: [member.id] },
+    });
+  } catch (error) {
+    console.error('[bot] welcome failed:', error.message);
+  }
+});
 
 /* ---------- anti-invite filter ---------- */
 

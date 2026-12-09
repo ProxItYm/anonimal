@@ -48,7 +48,7 @@
     toastText: $('toast-text'),
   };
 
-  const state = { releases: [], query: '', uploading: false };
+  const state = { releases: [], query: '', uploading: false, editingId: null };
 
   /* ---------- helpers ---------- */
 
@@ -180,6 +180,15 @@
 
     const actions = make('div', 'actions');
     actions.setAttribute('role', 'cell');
+
+    const edit = make('button', 'icon-btn');
+    edit.type = 'button';
+    edit.title = 'Edit release';
+    edit.setAttribute('aria-label', 'Edit ' + (r.title || 'release'));
+    edit.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+    edit.addEventListener('click', () => startEdit(r));
+    actions.append(edit);
+
     const del = make('button', 'icon-btn danger');
     del.type = 'button';
     del.title = 'Delete release';
@@ -190,6 +199,80 @@
 
     row.append(main, cat, hashCell, actions);
     return row;
+  };
+
+  const startEdit = (release) => {
+    state.editingId = release.id;
+
+    ui.title.value = release.title || '';
+    ui.version.value = release.version || '';
+    ui.cat.value = release.category || 'other';
+    ui.description.value = release.description || '';
+    const nameInput = $('download-name');
+    if (nameInput) nameInput.value = release.downloadName || '';
+    if (ui.file) ui.file.required = false;
+
+    ui.publishBtn.textContent = 'Save changes';
+    const cancel = $('cancel-edit');
+    if (cancel) cancel.hidden = false;
+
+    ui.uploadForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const stopEdit = () => {
+    state.editingId = null;
+    ui.uploadForm.reset();
+    setDropLabel();
+    if (ui.file) ui.file.required = true;
+    ui.publishBtn.textContent = 'Publish release';
+    const cancel = $('cancel-edit');
+    if (cancel) cancel.hidden = true;
+  };
+
+  const saveEdit = async (file, meta, logoFile) => {
+    setUploading(true);
+    setProgress(0.001);
+
+    const fd = new FormData();
+    Object.entries(meta).forEach(([key, value]) => fd.append(key, value));
+    fd.append('logoFile', logoFile);
+    if (file) fd.append('file', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('PATCH', API_BASE + '/api/releases/' + encodeURIComponent(state.editingId));
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.responseType = 'text';
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable) setProgress(e.loaded / e.total);
+    });
+
+    xhr.addEventListener('load', () => {
+      setProgress(0);
+      setUploading(false);
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        toast('Release updated');
+        stopEdit();
+        refresh();
+        return;
+      }
+
+      let message = 'Update failed';
+      try {
+        const body = JSON.parse(xhr.responseText);
+        if (body && body.error) message = body.error;
+      } catch { /* ignore */ }
+      toast(message, 'err');
+    });
+
+    xhr.addEventListener('error', () => {
+      setProgress(0);
+      setUploading(false);
+      toast('Update failed — server unreachable', 'err');
+    });
+
+    xhr.send(fd);
   };
 
   const render = () => {
@@ -383,7 +466,7 @@
       ui.title.focus();
       return;
     }
-    if (!file) {
+    if (!file && !state.editingId) {
       toast('Choose a file to upload', 'err');
       ui.drop.classList.add('drag');
       setTimeout(() => ui.drop.classList.remove('drag'), 600);
@@ -395,6 +478,19 @@
       logoFile = await sendLogo();
     } catch (error) {
       toast(error.message || 'logo upload failed', 'err');
+      return;
+    }
+
+    const meta = {
+      title,
+      version: ui.version.value.trim(),
+      category: ui.cat.value,
+      description: ui.description.value,
+      downloadName: $('download-name') ? $('download-name').value.trim() : '',
+    };
+
+    if (state.editingId) {
+      saveEdit(file, meta, logoFile);
       return;
     }
 
@@ -481,6 +577,9 @@
   );
 
   ui.uploadForm.addEventListener('submit', upload);
+
+  const cancelEditBtn = $('cancel-edit');
+  if (cancelEditBtn) cancelEditBtn.addEventListener('click', stopEdit);
 
   ui.search.addEventListener('input', () => {
     state.query = ui.search.value;

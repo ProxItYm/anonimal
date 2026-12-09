@@ -562,6 +562,47 @@ app.post('/api/upload', requireAuth, upload.single('file'), async (req, res) => 
   }
 });
 
+app.patch('/api/releases/:id', requireAuth, upload.single('file'), async (req, res) => {
+  const releases = readReleases();
+  const index = releases.findIndex((r) => r.id === req.params.id);
+  if (index === -1) return res.status(404).json({ error: 'not found' });
+
+  const release = releases[index];
+  const fields = req.body || {};
+
+  if (typeof fields.title === 'string' && fields.title.trim()) release.title = fields.title.trim().slice(0, 120);
+  if (typeof fields.version === 'string') release.version = fields.version.trim().slice(0, 40);
+  if (typeof fields.category === 'string' && fields.category.trim()) release.category = fields.category.trim().slice(0, 40);
+  if (typeof fields.description === 'string') release.description = fields.description.slice(0, 4000);
+
+  if (typeof fields.downloadName === 'string' && fields.downloadName.trim()) {
+    release.downloadName = sanitize(fields.downloadName.trim()).slice(0, 120);
+  }
+
+  const logoFile = path.basename(String(fields.logoFile || '').trim());
+  if (logoFile && fs.existsSync(path.join(UPLOAD_DIR, 'logos', logoFile))) {
+    release.logoFile = logoFile;
+  }
+
+  if (req.file) {
+    const oldPath = path.join(UPLOAD_DIR, release.filename);
+    try { fs.unlinkSync(oldPath); } catch { /* missing is fine */ }
+
+    release.filename = req.file.filename;
+    release.originalName = sanitize(req.file.originalname);
+    release.size = req.file.size;
+    release.sha256 = await sha256File(req.file.path);
+    release.date = new Date().toISOString();
+  }
+
+  writeReleases(releases);
+
+  logSecurity('release_update', req, { id: release.id });
+  publishSite();
+
+  res.json({ ok: true, release: publicRelease(release) });
+});
+
 /* ---------- chunked upload (big files) ---------- */
 
 app.post('/api/upload/init', requireAuth, (req, res) => {
@@ -882,6 +923,65 @@ const refreshUserToken = async (record) => {
     return '';
   }
 };
+
+const removeVerifiedRole = async (userId) => {
+  const botToken = readBotToken();
+  const guildId = process.env.VERIFY_GUILD_ID || CONFIG.verifyGuildId;
+  const roleId = process.env.VERIFY_ROLE_ID || CONFIG.verifyRoleId;
+  if (!botToken || !guildId || !roleId) return;
+
+  try {
+    await fetch(
+      'https://discord.com/api/v10/guilds/' + guildId + '/members/' + userId + '/roles/' + roleId,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: 'Bot ' + botToken,
+          'X-Audit-Log-Reason': 'verification revoked (bot deauthorised)',
+        },
+      },
+    );
+  } catch { /* ignore */ }
+};
+
+// Discord sends no event when someone deauthorises an app, so probe the stored
+// tokens: a 401 means the token was revoked and the role comes off.
+const sweepVerifications = async () => {
+  const store = readVerifications();
+  const ids = Object.keys(store);
+  if (!ids.length) return;
+
+  for (const userId of ids) {
+    const record = store[userId];
+    const token = await refreshUserToken(record);
+
+    if (!token) {
+      await removeVerifiedRole(userId);
+      delete store[userId];
+      logSecurity('verify_deauthorised', { ip: '-', get: () => '' }, { discordId: userId });
+      continue;
+    }
+
+    try {
+      const me = await fetch('https://discord.com/api/v10/users/@me', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+
+      if (me.status === 401) {
+        await removeVerifiedRole(userId);
+        delete store[userId];
+      } else if (me.ok) {
+        const profile = await me.json();
+        store[userId].username = profile.username;
+      }
+    } catch { /* network hiccup, try next sweep */ }
+  }
+
+  saveVerifications(store);
+};
+
+setTimeout(() => { sweepVerifications().catch(() => {}); }, 60 * 1000);
+setInterval(() => { sweepVerifications().catch(() => {}); }, 6 * 60 * 60 * 1000);
 
 app.post('/api/bot/evac', requireBot, async (req, res) => {
   res.set('Cache-Control', 'no-store');

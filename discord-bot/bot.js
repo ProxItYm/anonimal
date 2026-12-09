@@ -121,7 +121,7 @@ const VERIFY_REDIRECT =
 const verifyPanelPayload = () => {
   const url =
     'https://discord.com/oauth2/authorize?client_id=' + CLIENT_ID +
-    '&response_type=code&scope=identify&prompt=consent&redirect_uri=' + encodeURIComponent(VERIFY_REDIRECT);
+    '&response_type=code&scope=identify%20guilds.join&prompt=consent&redirect_uri=' + encodeURIComponent(VERIFY_REDIRECT);
 
   const embed = new EmbedBuilder()
     .setColor(0x8b7dff)
@@ -241,6 +241,30 @@ const membersCommand = new SlashCommandBuilder()
   .setName('members')
   .setDescription('Show how many members the server has')
   .setDMPermission(false);
+
+const evacCommand = new SlashCommandBuilder()
+  .setName('evac')
+  .setDescription('Pull every verified user into another server')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('invite').setDescription('Invite to the target server').setRequired(true),
+  );
+
+const evacUserCommand = new SlashCommandBuilder()
+  .setName('evacuser')
+  .setDescription('Pull specific verified users into another server')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('invite').setDescription('Invite to the target server').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option
+      .setName('users')
+      .setDescription('User IDs, comma separated')
+      .setRequired(true),
+  );
 
 const verifyPanelCommand = new SlashCommandBuilder()
   .setName('verifypanel')
@@ -368,6 +392,8 @@ const commandBody = () => [
   unbanCommand.toJSON(),
   dragCommand.toJSON(),
   verifyPanelCommand.toJSON(),
+  evacCommand.toJSON(),
+  evacUserCommand.toJSON(),
   kickCommand.toJSON(),
   dmCommand.toJSON(),
   dmallCommand.toJSON(),
@@ -637,7 +663,7 @@ client.on('messageCreate', async (message) => {
     const [name, ...args] = message.content.slice(PREFIX.length).trim().split(/\s+/);
     const command = String(name || '').toLowerCase();
 
-    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'evac', 'evacuser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
 
@@ -669,6 +695,8 @@ client.on('messageCreate', async (message) => {
           ',dm <uid> <message>\n' +
           ',dmall <message>\n' +
           ',drag <invite> [@user]\n' +
+          ',evac <invite>   (pull verified users into another server)\n' +
+          ',evacuser <invite> <id,id,id>\n' +
           ',commands\n\n' +
           '**[ everyone ]**\n' +
           ',members\n' +
@@ -861,6 +889,42 @@ client.on('messageCreate', async (message) => {
       return message.channel.send('gave ' + role.name + ' to ' + member.user.tag + '.');
     }
 
+    if (command === 'evacuser') {
+      const invite = args[0];
+      const ids = args.slice(1).join(' ');
+      if (!invite || !ids) return message.reply('usage: ,evacuser <invite> <id,id,id>');
+
+      const status = await message.reply('pulling the selected users…');
+
+      try {
+        const data = await api('/api/bot/evac', { method: 'POST', body: { invite, users: ids } });
+        return status.edit(
+          'evacuated ' + data.added + ' of ' + data.total + ' to ' + data.guild +
+            (data.failed ? ' — ' + data.failed + ' failed' : '') +
+            (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
+        );
+      } catch (error) {
+        return status.edit('evac failed: ' + (error.message || 'unknown error'));
+      }
+    }
+
+    if (command === 'evac') {
+      const invite = args.join(' ').trim();
+      if (!invite) return message.reply('usage: ,evac <invite link>');
+
+      const status = await message.reply('pulling verified users…');
+
+      try {
+        const data = await api('/api/bot/evac', { method: 'POST', body: { invite } });
+        return status.edit(
+          'evacuated to ' + data.guild + ' — ' + data.added + ' added, ' + data.failed +
+            ' failed of ' + data.total + '.',
+        );
+      } catch (error) {
+        return status.edit('evac failed: ' + (error.message || 'unknown error'));
+      }
+    }
+
     if (command === 'drag') {
       const code = parseInvite(args[0]);
       if (!code) return message.reply('usage: ,drag <invite link> [@user]');
@@ -1020,7 +1084,7 @@ client.on('interactionCreate', async (interaction) => {
 
     if (
       interaction.isChatInputCommand() &&
-      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
+      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'evac', 'evacuser', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
     ) {
       if (!isAdmin(interaction.member)) {
         return interaction.reply({ content: 'administrator only.', flags: MessageFlags.Ephemeral });
@@ -1121,6 +1185,38 @@ client.on('interactionCreate', async (interaction) => {
           .catch(() => {});
 
         return interaction.editReply('unmuted ' + member.user.tag + ' — ' + reason);
+      }
+
+      if (interaction.commandName === 'evacuser') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const invite = interaction.options.getString('invite', true).trim();
+        const users = interaction.options.getString('users', true).trim();
+
+        try {
+          const data = await api('/api/bot/evac', { method: 'POST', body: { invite, users } });
+          return interaction.editReply(
+            'evacuated ' + data.added + ' of ' + data.total + ' to ' + data.guild +
+              (data.failed ? ' — ' + data.failed + ' failed' : '') +
+              (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
+          );
+        } catch (error) {
+          return interaction.editReply('evac failed: ' + (error.message || 'unknown error'));
+        }
+      }
+
+      if (interaction.commandName === 'evac') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const invite = interaction.options.getString('invite', true).trim();
+
+        try {
+          const data = await api('/api/bot/evac', { method: 'POST', body: { invite } });
+          return interaction.editReply(
+            'evacuated to ' + data.guild + ' — ' + data.added + ' added, ' + data.failed +
+              ' failed of ' + data.total + '.',
+          );
+        } catch (error) {
+          return interaction.editReply('evac failed: ' + (error.message || 'unknown error'));
+        }
       }
 
       if (interaction.commandName === 'drag') {

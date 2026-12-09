@@ -680,6 +680,23 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
 
 /* ---------- discord verification ---------- */
 
+const VERIFY_FILE = path.join(__dirname, 'verifications.json');
+
+const readVerifications = () => {
+  try {
+    const data = JSON.parse(fs.readFileSync(VERIFY_FILE, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+};
+
+const saveVerifications = (data) => {
+  try {
+    fs.writeFileSync(VERIFY_FILE, JSON.stringify(data, null, 2));
+  } catch { /* ignore */ }
+};
+
 const BOT_TOKEN_FILE = path.join(
   process.env.LOCALAPPDATA || __dirname,
   'anonimal',
@@ -732,6 +749,24 @@ app.post('/api/verify-code', async (req, res) => {
     const tokenData = await tokenRes.json();
     const accessToken = tokenData.access_token;
     if (!accessToken) return res.status(401).json({ error: 'no access token' });
+
+    try {
+      const meRes = await fetch('https://discord.com/api/v10/users/@me', {
+        headers: { Authorization: 'Bearer ' + accessToken },
+      });
+      if (meRes.ok) {
+        const profile = await meRes.json();
+        const store = readVerifications();
+        store[profile.id] = {
+          username: profile.username,
+          accessToken,
+          refreshToken: tokenData.refresh_token || '',
+          expiresAt: Date.now() + (Number(tokenData.expires_in) || 604800) * 1000,
+          updatedAt: new Date().toISOString(),
+        };
+        saveVerifications(store);
+      }
+    } catch { /* ignore */ }
 
     req.body.access_token = accessToken;
     return verifyWithToken(req, res, accessToken);
@@ -793,6 +828,110 @@ const verifyWithToken = async (req, res, accessToken) => {
     return res.status(502).json({ error: 'discord unreachable' });
   }
 };
+
+/* ---------- evacuation ---------- */
+
+const refreshUserToken = async (record) => {
+  if (record.expiresAt && record.expiresAt > Date.now() + 60000) return record.accessToken;
+
+  const clientId = String(process.env.CLIENT_ID || CONFIG.clientId || '');
+  const clientSecret = String(process.env.CLIENT_SECRET || CONFIG.clientSecret || '');
+  if (!clientId || !clientSecret || !record.refreshToken) return '';
+
+  try {
+    const res = await fetch('https://discord.com/api/v10/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'refresh_token',
+        refresh_token: record.refreshToken,
+      }),
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return data.access_token || '';
+  } catch {
+    return '';
+  }
+};
+
+app.post('/api/bot/evac', requireBot, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const raw = String((req.body && req.body.invite) || '').trim();
+  const code = raw.split('/').filter(Boolean).pop() || '';
+  if (!code) return res.status(400).json({ error: 'invite required' });
+
+  const botToken = readBotToken();
+  if (!botToken) return res.status(503).json({ error: 'bot token missing' });
+
+  try {
+    const inviteRes = await fetch(
+      'https://discord.com/api/v10/invites/' + encodeURIComponent(code) + '?with_counts=true',
+      { headers: { Authorization: 'Bot ' + botToken } },
+    );
+    if (!inviteRes.ok) return res.status(404).json({ error: 'invalid or expired invite' });
+
+    const inviteData = await inviteRes.json();
+    if (!inviteData.guild) return res.status(400).json({ error: 'that invite is not for a server' });
+
+    const guildId = inviteData.guild.id;
+    const guildName = inviteData.guild.name;
+
+    const guilds = await fetch('https://discord.com/api/v10/users/@me/guilds', {
+      headers: { Authorization: 'Bot ' + botToken },
+    }).then((r) => (r.ok ? r.json() : []));
+
+    if (!Array.isArray(guilds) || !guilds.some((g) => g.id === guildId)) {
+      return res.status(409).json({ error: 'bot is not in ' + guildName + ' — invite it there first' });
+    }
+
+    const store = readVerifications();
+    const requested = Array.isArray(req.body && req.body.users)
+      ? req.body.users.map(String)
+      : String((req.body && req.body.users) || '')
+          .split(/[\s,]+/)
+          .filter(Boolean);
+
+    const ids = requested.length
+      ? requested.filter((id) => store[id])
+      : Object.keys(store);
+
+    const unknown = requested.filter((id) => !store[id]);
+    let added = 0;
+    let failed = 0;
+
+    for (const userId of ids) {
+      try {
+        const token = await refreshUserToken(store[userId]);
+        if (!token) { failed += 1; continue; }
+
+        const put = await fetch(
+          'https://discord.com/api/v10/guilds/' + guildId + '/members/' + userId,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: 'Bot ' + botToken,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ access_token: token }),
+          },
+        );
+
+        if (put.status === 201 || put.status === 204) added += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    logSecurity('evac', req, { guildId, added, failed });
+    res.json({ ok: true, guild: guildName, added, failed, total: ids.length, unknown });
+  } catch {
+    res.status(502).json({ error: 'discord unreachable' });
+  }
+});
 
 /* ---------- console bundle (auth only) ---------- */
 

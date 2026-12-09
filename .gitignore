@@ -4,6 +4,7 @@ node_modules/
 # secrets and local state
 config.json
 keys.json
+verifications.json
 discord-bot/.env
 discord-bot/panel-messages.json
 security.log

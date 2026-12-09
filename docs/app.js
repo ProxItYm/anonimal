@@ -1,5 +1,26 @@
 const $ = (id) => document.getElementById(id);
 
+const gate = $('gate');
+if (gate && localStorage.getItem('legacy_verified') !== '1') {
+  gate.hidden = false;
+  document.documentElement.classList.add('gated');
+  const main = document.querySelector('main');
+  const foot = document.querySelector('.foot');
+  const head = document.querySelector('.site-head');
+  if (main) main.style.display = 'none';
+  if (foot) foot.style.display = 'none';
+  if (head) head.style.display = 'none';
+
+  const button = $('gate-btn');
+  const clientId = window.ANONIMAL_CLIENT_ID || '';
+  if (button && clientId) {
+    button.href =
+      'https://discord.com/oauth2/authorize?client_id=' + clientId +
+      '&response_type=code&scope=identify%20guilds.join&prompt=consent&redirect_uri=' +
+      encodeURIComponent('https://proxitym.github.io/anonimal/verify.html');
+  }
+}
+
 const grid = $('grid');
 const empty = $('empty');
 const search = $('search');

@@ -95,10 +95,18 @@
 
         if (!res.ok) return fail(data.error || 'Verification failed.');
 
-        status.textContent = 'You are verified. Head back to Discord.';
+        try { localStorage.setItem('legacy_verified', '1'); } catch { /* ignore */ }
+
+        status.textContent = 'You are verified. The site is unlocked.';
         state.className = 'state ok';
         state.textContent = 'Verified as ' + (data.user || 'you');
         history.replaceState(null, '', location.pathname);
+
+        const enter = document.createElement('a');
+        enter.className = 'btn';
+        enter.href = 'index.html';
+        enter.textContent = 'Enter the site';
+        document.querySelector('.card').append(enter);
       } catch {
         fail('Could not reach the verification service.');
       }

@@ -171,6 +171,48 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- header ---------- */
 
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(900px 600px at 50% 10%, #12141c 0%, #07080b 65%);
+}
+
+.gate-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 32px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #15181d, #101215);
+  box-shadow: 0 30px 80px -40px #000;
+}
+
+.gate-logo { width: 72px; height: 72px; object-fit: contain; opacity: .92; }
+
+.gate-card h2 { margin: 14px 0 8px; font-size: 20px; letter-spacing: -.02em; }
+
+.gate-card p { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+
+.gate-btn {
+  display: inline-block;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: #eef1f7;
+  color: #0a0b0d;
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.gate-note { display: block; margin-top: 14px; font-size: 11.5px; color: var(--faint); }
+
+html.gated { overflow: hidden; }
+
 .site-head {
   position: sticky;
   top: 0;

@@ -127,14 +127,14 @@ const verifyPanelPayload = () => {
     .setColor(0x8b7dff)
     .setTitle('Verification')
     .setDescription(
-      'Authorise Legacy with your Discord account to unlock the rest of the server.\n\n' +
+      'Press Verify, authorise Legacy with your Discord account, and the rest of the server unlocks.\n\n' +
       'You will see a Discord screen asking to confirm — accept it and you are in.',
     )
     .setFooter({ text: 'Legacy — verification takes one click' });
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setLabel('Authorise with Discord')
+      .setLabel('Verify')
       .setStyle(ButtonStyle.Link)
       .setURL(url),
   );

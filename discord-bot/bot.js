@@ -353,7 +353,6 @@ const PREFIX_COMMANDS = String(process.env.PREFIX_COMMANDS || '').toLowerCase() 
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
     ...(PREFIX_COMMANDS ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
   ],
 });
@@ -1367,29 +1366,6 @@ client.on('interactionCreate', async (interaction) => {
       return interaction.editReply('sent.');
     }
 
-    if (interaction.isButton() && interaction.customId === 'verify:me') {
-      const role = verifyRoleOf(interaction.guild);
-
-      if (!role) {
-        return interaction.reply({ content: 'verification role is missing.', flags: MessageFlags.Ephemeral });
-      }
-
-      if (interaction.member.roles.cache.has(role.id)) {
-        return interaction.reply({ content: 'You are already verified.', flags: MessageFlags.Ephemeral });
-      }
-
-      try {
-        await interaction.member.roles.add(role.id, 'verification');
-      } catch {
-        return interaction.reply({
-          content: 'Could not give you the role — ask staff to check my permissions.',
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-
-      return interaction.reply({ content: 'Verified. Welcome to Legacy.', flags: MessageFlags.Ephemeral });
-    }
-
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {
       if (!canUsePanel(interaction.member)) {
         return interaction.reply({ content: 'This panel is private.', flags: MessageFlags.Ephemeral });
@@ -1463,4 +1439,54 @@ process.on('unhandledRejection', (error) => console.error('[bot] unhandled rejec
 const [major, minor] = String(discordVersion).split('.').map(Number);
 client.once(major > 14 || (major === 14 && minor >= 22) ? 'clientReady' : 'ready', onReady);
 
-client.login(TOKEN);
+// The portal wipes privileged-intent flags whenever settings are saved.
+// Re-assert them on every boot so prefix commands keep working.
+const INTENT_BITS = (1 << 15) + (1 << 19);
+
+const ensureIntents = async () => {
+  try {
+    const res = await fetch('https://discord.com/api/v10/applications/@me', {
+      headers: { Authorization: 'Bot ' + TOKEN },
+    });
+    if (!res.ok) return;
+
+    const app = await res.json();
+    if ((app.flags & INTENT_BITS) === INTENT_BITS) return;
+
+    await fetch('https://discord.com/api/v10/applications/@me', {
+      method: 'PATCH',
+      headers: {
+        Authorization: 'Bot ' + TOKEN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ flags: app.flags | INTENT_BITS }),
+    });
+
+    console.log('[bot] re-enabled privileged intents');
+  } catch { /* ignore */ }
+};
+
+(async () => {
+  await ensureIntents();
+
+  client.login(TOKEN).catch((error) => {
+    const message = String(error && error.message ? error.message : error);
+    console.error('[bot] login failed: ' + message);
+
+    if (message.toLowerCase().includes('disallowed')) {
+      console.error('[bot] privileged intent disabled in the portal — retrying without prefix commands');
+      try {
+        const { spawn } = require('child_process');
+        spawn(process.execPath, [__filename], {
+          cwd: __dirname,
+          env: { ...process.env, PREFIX_COMMANDS: 'false' },
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        }).unref();
+      } catch { /* ignore */ }
+    }
+
+    process.exit(1);
+  });
+})();

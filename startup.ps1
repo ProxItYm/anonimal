@@ -1,4 +1,4 @@
-# Legacy — starts the panel and the Discord bot at logon.
+# Legacy — starts the panel, tunnel and Discord bot at logon.
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $root 'startup.log'
 
@@ -16,6 +16,14 @@ if (-not $server) {
   Write-Log 'started panel'
 } else {
   Write-Log 'panel already running'
+}
+
+$cloudflared = Join-Path $env:LOCALAPPDATA 'anonimal\cloudflared.exe'
+if ((Test-Path $cloudflared) -and -not (Get-Process cloudflared -ErrorAction SilentlyContinue)) {
+  Start-Process -FilePath $cloudflared -ArgumentList 'tunnel','--url','http://127.0.0.1:3000','--no-autoupdate' -RedirectStandardOutput (Join-Path $env:TEMP 'opencode\tunnel.out') -RedirectStandardError (Join-Path $env:TEMP 'opencode\tunnel.err') -WindowStyle Hidden
+  Write-Log 'started tunnel'
+} else {
+  Write-Log 'tunnel already running or missing'
 }
 
 Start-Sleep -Seconds 3

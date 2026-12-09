@@ -33,6 +33,8 @@ const CONFIG = {
   https: bool(process.env.HTTPS, FILE_CONFIG.https === true),
   trustProxy: bool(process.env.TRUST_PROXY, FILE_CONFIG.trustProxy === true),
   adminAllowlist: Array.isArray(FILE_CONFIG.adminAllowlist) ? FILE_CONFIG.adminAllowlist.map(String) : [],
+  verifyGuildId: process.env.VERIFY_GUILD_ID || FILE_CONFIG.verifyGuildId || '',
+  verifyRoleId: process.env.VERIFY_ROLE_ID || FILE_CONFIG.verifyRoleId || '',
 };
 
 const PANEL_PASSPHRASE = String(process.env.PANEL_PASSPHRASE || FILE_CONFIG.panelPassphrase || '');

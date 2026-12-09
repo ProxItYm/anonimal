@@ -15,7 +15,7 @@
     padding: 24px;
   }
   .card {
-    width: 100%; max-width: 420px; padding: 32px; text-align: center;
+    width: 100%; max-width: 430px; padding: 32px; text-align: center;
     border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
     background: linear-gradient(180deg, #15181d, #101215);
     box-shadow: 0 30px 70px -40px #000;
@@ -26,33 +26,38 @@
   .state { margin-top: 20px; font-size: 14px; font-weight: 600; }
   .ok { color: #5eead4; }
   .err { color: #ff8a8a; }
-  a { color: #c7c2ff; }
+  .btn {
+    display: inline-block; margin-top: 20px; padding: 11px 20px;
+    border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
+    background: rgba(255,255,255,.06); color: #eef1f7;
+    text-decoration: none; font-weight: 600; font-size: 14px;
+  }
+  .btn:hover { background: rgba(255,255,255,.12); }
 </style>
 </head>
 <body>
   <main class="card">
     <img class="mark" src="assets/logo-mark.png" alt="">
     <h1>Verification</h1>
-    <p id="status">Checking your Discord authorisation…</p>
+    <p id="status">Checking your verification…</p>
     <div class="state" id="state"></div>
-    <a id="retry" href="#" hidden style="display:inline-block;margin-top:18px;padding:10px 18px;border:1px solid rgba(255,255,255,.16);border-radius:9px;text-decoration:none">Try again</a>
+    <a id="retry" class="btn" href="#" hidden>Try again</a>
   </main>
 
   <script src="api.js"></script>
   <script>
-    const params = new URLSearchParams(location.hash.slice(1));
-    const tokenValue = params.get('access_token');
-    const discordError = params.get('error_description') || params.get('error');
+    const query = new URLSearchParams(location.search);
     const status = document.getElementById('status');
     const state = document.getElementById('state');
     const retry = document.getElementById('retry');
 
     const clientId = window.ANONIMAL_CLIENT_ID || '';
+    const redirect = location.origin + location.pathname;
+
     if (clientId) {
-      const redirect = location.origin + location.pathname;
       retry.href =
         'https://discord.com/oauth2/authorize?client_id=' + clientId +
-        '&response_type=token&scope=identify&redirect_uri=' + encodeURIComponent(redirect);
+        '&response_type=code&scope=identify&prompt=consent&redirect_uri=' + encodeURIComponent(redirect);
     }
 
     const fail = (message) => {
@@ -63,21 +68,28 @@
     };
 
     (async () => {
-      if (discordError) {
+      const error = query.get('error_description') || query.get('error');
+      if (error) {
         return fail(
-          discordError.toLowerCase().includes('denied')
-            ? 'You cancelled the Discord prompt. Click Try again and press Authorise — do not close it.'
-            : 'Discord said: ' + discordError,
+          error.toLowerCase().includes('denied')
+            ? 'Discord cancelled the authorisation. Click Try again and press Authorise.'
+            : 'Discord said: ' + error,
         );
       }
 
-      if (!tokenValue) return fail('No Discord token in this link. Start again from the verify button.');
+      const code = query.get('code');
+      if (!code) {
+        status.textContent = 'Open the verify panel and press Authorise with Discord.';
+        state.className = 'state err';
+        state.textContent = 'Nothing to verify';
+        return;
+      }
 
       try {
-        const res = await fetch((window.ANONIMAL_API || '') + '/api/verify', {
+        const res = await fetch((window.ANONIMAL_API || '') + '/api/verify-code', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ access_token: tokenValue }),
+          body: JSON.stringify({ code, redirect }),
         });
         const data = await res.json().catch(() => ({}));
 

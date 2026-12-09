@@ -35,6 +35,8 @@ const CONFIG = {
   adminAllowlist: Array.isArray(FILE_CONFIG.adminAllowlist) ? FILE_CONFIG.adminAllowlist.map(String) : [],
   verifyGuildId: process.env.VERIFY_GUILD_ID || FILE_CONFIG.verifyGuildId || '',
   verifyRoleId: process.env.VERIFY_ROLE_ID || FILE_CONFIG.verifyRoleId || '',
+  clientId: process.env.CLIENT_ID || FILE_CONFIG.clientId || '',
+  clientSecret: process.env.CLIENT_SECRET || FILE_CONFIG.clientSecret || '',
 };
 
 const PANEL_PASSPHRASE = String(process.env.PANEL_PASSPHRASE || FILE_CONFIG.panelPassphrase || '');
@@ -693,6 +695,51 @@ const readBotToken = () => {
   }
 };
 
+app.post('/api/verify-code', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { code, redirect } = req.body || {};
+
+  if (typeof code !== 'string' || code.length < 10) {
+    return res.status(400).json({ error: 'missing code' });
+  }
+
+  const clientId = String(process.env.CLIENT_ID || CONFIG.clientId || '');
+  const clientSecret = String(process.env.CLIENT_SECRET || CONFIG.clientSecret || '');
+  if (!clientId || !clientSecret) {
+    return res.status(503).json({ error: 'oauth not configured (CLIENT_SECRET missing)' });
+  }
+
+  try {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: String(redirect || ''),
+    });
+
+    const tokenRes = await fetch('https://discord.com/api/v10/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+
+    if (!tokenRes.ok) {
+      logSecurity('verify_code_exchange_failed', req, { status: tokenRes.status });
+      return res.status(401).json({ error: 'discord rejected the code' });
+    }
+
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+    if (!accessToken) return res.status(401).json({ error: 'no access token' });
+
+    req.body.access_token = accessToken;
+    return verifyWithToken(req, res, accessToken);
+  } catch {
+    return res.status(502).json({ error: 'discord unreachable' });
+  }
+});
+
 app.post('/api/verify', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const { access_token: accessToken } = req.body || {};
@@ -700,6 +747,11 @@ app.post('/api/verify', async (req, res) => {
   if (typeof accessToken !== 'string' || accessToken.length < 20) {
     return res.status(400).json({ error: 'missing token' });
   }
+
+  return verifyWithToken(req, res, accessToken);
+});
+
+const verifyWithToken = async (req, res, accessToken) => {
 
   const botToken = readBotToken();
   if (!botToken) return res.status(503).json({ error: 'bot not configured' });
@@ -740,7 +792,7 @@ app.post('/api/verify', async (req, res) => {
   } catch {
     return res.status(502).json({ error: 'discord unreachable' });
   }
-});
+};
 
 /* ---------- console bundle (auth only) ---------- */
 

@@ -121,7 +121,7 @@ const VERIFY_REDIRECT =
 const verifyPanelPayload = () => {
   const url =
     'https://discord.com/oauth2/authorize?client_id=' + CLIENT_ID +
-    '&response_type=token&scope=identify&redirect_uri=' + encodeURIComponent(VERIFY_REDIRECT);
+    '&response_type=code&scope=identify&prompt=consent&redirect_uri=' + encodeURIComponent(VERIFY_REDIRECT);
 
   const embed = new EmbedBuilder()
     .setColor(0x8b7dff)

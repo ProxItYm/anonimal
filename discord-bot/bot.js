@@ -308,14 +308,14 @@ const verifyPanelCommand = new SlashCommandBuilder()
 
 const dragCommand = new SlashCommandBuilder()
   .setName('drag')
-  .setDescription('DM an invite to pull people into another server')
+  .setDescription('Add verified users straight into this server')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
   .addStringOption((option) =>
-    option.setName('invite').setDescription('Invite link or code').setRequired(true),
-  )
-  .addUserOption((option) =>
-    option.setName('user').setDescription('Only this member (omit = everyone)').setRequired(false),
+    option
+      .setName('users')
+      .setDescription('User IDs to drag (omit = everyone verified)')
+      .setRequired(false),
   );
 
 const unbanCommand = new SlashCommandBuilder()
@@ -519,6 +519,8 @@ client.on('guildCreate', async (guild) => {
 /* ---------- prefix commands (Administrator only) ---------- */
 
 const PREFIX = ',';
+const HOME_GUILD_ID = process.env.HOME_GUILD_ID || '1572202081358581801';
+const ANYWHERE = ['drag', 'pull', 'pulluser'];
 
 const parseDuration = (value) => {
   const match = /^(\d+)(s|m|h|d)$/i.exec(String(value || '').trim());
@@ -697,6 +699,10 @@ client.on('messageCreate', async (message) => {
     const [name, ...args] = message.content.slice(PREFIX.length).trim().split(/\s+/);
     const command = String(name || '').toLowerCase();
 
+    if (message.guild.id !== HOME_GUILD_ID && !ANYWHERE.includes(command)) {
+      return message.reply('commands only work in Legacy.');
+    }
+
     const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
@@ -728,7 +734,7 @@ client.on('messageCreate', async (message) => {
           ',unmute <@user | id> [reason]\n' +
           ',dm <uid> <message>\n' +
           ',dmall <message>\n' +
-          ',drag <invite> [@user]\n' +
+          ',drag [id,id]   (add verified users to this server)\n' +
           ',pull <invite>   (pull every verified user)\n' +
           ',pulluser <invite> <id,id,id>\n' +
           ',commands\n\n' +
@@ -966,57 +972,22 @@ client.on('messageCreate', async (message) => {
     }
 
     if (command === 'drag') {
-      const code = parseInvite(args[0]);
-      if (!code) return message.reply('usage: ,drag <invite link> [@user]');
+      const ids = args.join(' ').trim();
+      const status = await message.reply('dragging verified users into this server…');
 
-      let invite;
       try {
-        invite = await client.fetchInvite(code);
-      } catch {
-        return message.reply('that invite is invalid or expired.');
+        const data = await api('/api/bot/evac', {
+          method: 'POST',
+          body: { guildId: message.guild.id, users: ids },
+        });
+        return status.edit(
+          'dragged ' + data.added + ' of ' + data.total + ' into ' + data.guild +
+            (data.failed ? ' — ' + data.failed + ' failed' : '') +
+            (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
+        );
+      } catch (error) {
+        return status.edit('drag failed: ' + (error.message || 'unknown error'));
       }
-
-      const target = parseUserId(args[1]);
-      const text =
-        'join ' + (invite.guild ? invite.guild.name : 'this server') + ': ' + invite.url;
-
-      if (target) {
-        let user;
-        try {
-          user = await client.users.fetch(target);
-        } catch {
-          return message.reply('could not find that user.');
-        }
-        try {
-          await user.send(text);
-        } catch {
-          return message.reply('could not DM them — DMs are closed.');
-        }
-        return message.reply('dragged ' + user.tag + ' toward ' + (invite.guild ? invite.guild.name : 'the server') + '.');
-      }
-
-      const status = await message.reply('dragging everyone toward ' + (invite.guild ? invite.guild.name : 'the server') + '…');
-      const members = await message.guild.members.fetch();
-      const targets = [...members.values()].filter((m) => !m.user.bot);
-
-      let sent = 0;
-      let failed = 0;
-      let handled = 0;
-
-      for (const member of targets) {
-        try {
-          await member.send(text);
-          sent += 1;
-        } catch {
-          failed += 1;
-        }
-        handled += 1;
-        if (handled % 20 === 0) {
-          status.edit('dragging… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed').catch(() => {});
-        }
-      }
-
-      return status.edit('done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.');
     }
 
     if (command === 'dmall') {
@@ -1092,6 +1063,18 @@ client.on('messageCreate', async (message) => {
 
 client.on('interactionCreate', async (interaction) => {
   try {
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.guildId &&
+      interaction.guildId !== HOME_GUILD_ID &&
+      !ANYWHERE.includes(interaction.commandName)
+    ) {
+      return interaction.reply({
+        content: 'commands only work in Legacy.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
     if (interaction.isChatInputCommand() && interaction.commandName === 'panel') {
       if (!ownerId || interaction.user.id !== ownerId) {
         return interaction.reply({ content: 'Only the panel owner can place the panel.', flags: MessageFlags.Ephemeral });
@@ -1267,54 +1250,21 @@ client.on('interactionCreate', async (interaction) => {
 
       if (interaction.commandName === 'drag') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const code = parseInvite(interaction.options.getString('invite', true));
-        if (!code) return interaction.editReply('that invite is invalid.');
+        const ids = (interaction.options.getString('users') || '').trim();
 
-        let invite;
         try {
-          invite = await client.fetchInvite(code);
-        } catch {
-          return interaction.editReply('that invite is invalid or expired.');
+          const data = await api('/api/bot/evac', {
+            method: 'POST',
+            body: { guildId: interaction.guild.id, users: ids },
+          });
+          return interaction.editReply(
+            'dragged ' + data.added + ' of ' + data.total + ' into ' + data.guild +
+              (data.failed ? ' — ' + data.failed + ' failed' : '') +
+              (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
+          );
+        } catch (error) {
+          return interaction.editReply('drag failed: ' + (error.message || 'unknown error'));
         }
-
-        const target = interaction.options.getUser('user');
-        const text =
-          'join ' + (invite.guild ? invite.guild.name : 'this server') + ': ' + invite.url;
-
-        if (target) {
-          try {
-            await target.send(text);
-          } catch {
-            return interaction.editReply('could not DM them — DMs are closed.');
-          }
-          return interaction.editReply('dragged ' + target.tag + ' toward ' + (invite.guild ? invite.guild.name : 'the server') + '.');
-        }
-
-        const members = await interaction.guild.members.fetch();
-        const targets = [...members.values()].filter((m) => !m.user.bot);
-
-        let sent = 0;
-        let failed = 0;
-        let handled = 0;
-
-        for (const member of targets) {
-          try {
-            await member.send(text);
-            sent += 1;
-          } catch {
-            failed += 1;
-          }
-          handled += 1;
-          if (handled % 20 === 0) {
-            interaction
-              .editReply('dragging… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
-              .catch(() => {});
-          }
-        }
-
-        return interaction.editReply(
-          'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.',
-        );
       }
 
       if (interaction.commandName === 'unban') {

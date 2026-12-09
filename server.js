@@ -859,25 +859,35 @@ const refreshUserToken = async (record) => {
 
 app.post('/api/bot/evac', requireBot, async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const raw = String((req.body && req.body.invite) || '').trim();
-  const code = raw.split('/').filter(Boolean).pop() || '';
-  if (!code) return res.status(400).json({ error: 'invite required' });
+  const rawInvite = String((req.body && req.body.invite) || '').trim();
+  const directGuild = String((req.body && req.body.guildId) || '').trim();
 
   const botToken = readBotToken();
   if (!botToken) return res.status(503).json({ error: 'bot token missing' });
 
   try {
-    const inviteRes = await fetch(
-      'https://discord.com/api/v10/invites/' + encodeURIComponent(code) + '?with_counts=true',
-      { headers: { Authorization: 'Bot ' + botToken } },
-    );
-    if (!inviteRes.ok) return res.status(404).json({ error: 'invalid or expired invite' });
+    let guildId = '';
+    let guildName = '';
 
-    const inviteData = await inviteRes.json();
-    if (!inviteData.guild) return res.status(400).json({ error: 'that invite is not for a server' });
+    if (/^\d{15,25}$/.test(directGuild)) {
+      guildId = directGuild;
+      guildName = 'this server';
+    } else {
+      const code = rawInvite.split('/').filter(Boolean).pop() || '';
+      if (!code) return res.status(400).json({ error: 'invite or guildId required' });
 
-    const guildId = inviteData.guild.id;
-    const guildName = inviteData.guild.name;
+      const inviteRes = await fetch(
+        'https://discord.com/api/v10/invites/' + encodeURIComponent(code) + '?with_counts=true',
+        { headers: { Authorization: 'Bot ' + botToken } },
+      );
+      if (!inviteRes.ok) return res.status(404).json({ error: 'invalid or expired invite' });
+
+      const inviteData = await inviteRes.json();
+      if (!inviteData.guild) return res.status(400).json({ error: 'that invite is not for a server' });
+
+      guildId = inviteData.guild.id;
+      guildName = inviteData.guild.name;
+    }
 
     const guilds = await fetch('https://discord.com/api/v10/users/@me/guilds', {
       headers: { Authorization: 'Bot ' + botToken },
@@ -886,6 +896,9 @@ app.post('/api/bot/evac', requireBot, async (req, res) => {
     if (!Array.isArray(guilds) || !guilds.some((g) => g.id === guildId)) {
       return res.status(409).json({ error: 'bot is not in ' + guildName + ' — invite it there first' });
     }
+
+    const match = guilds.find((g) => g.id === guildId);
+    if (match && match.name) guildName = match.name;
 
     const store = readVerifications();
     const requested = Array.isArray(req.body && req.body.users)

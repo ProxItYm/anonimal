@@ -108,6 +108,40 @@ const errorText = (error) => {
 // Owner only. Nobody else can mint a key, regardless of role or channel access.
 const canUsePanel = (member) => Boolean(member && member.roles && ownerId && member.id === ownerId);
 
+/* ---------- verification ---------- */
+
+const VERIFY_ROLE_NAME = process.env.VERIFY_ROLE_NAME || 'veRified';
+
+const verifyRoleOf = (guild) =>
+  guild.roles.cache.find((role) => role.name.toLowerCase() === VERIFY_ROLE_NAME.toLowerCase()) || null;
+
+const VERIFY_REDIRECT =
+  process.env.VERIFY_REDIRECT || 'https://proxitym.github.io/anonimal/verify.html';
+
+const verifyPanelPayload = () => {
+  const url =
+    'https://discord.com/oauth2/authorize?client_id=' + CLIENT_ID +
+    '&response_type=token&scope=identify&redirect_uri=' + encodeURIComponent(VERIFY_REDIRECT);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x8b7dff)
+    .setTitle('Verification')
+    .setDescription(
+      'Authorise Legacy with your Discord account to unlock the rest of the server.\n\n' +
+      'You will see a Discord screen asking to confirm — accept it and you are in.',
+    )
+    .setFooter({ text: 'Legacy — verification takes one click' });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel('Authorise with Discord')
+      .setStyle(ButtonStyle.Link)
+      .setURL(url),
+  );
+
+  return { embeds: [embed], components: [row] };
+};
+
 /* ---------- talk (speak as the bot) ---------- */
 
 const talkCooldown = new Map();
@@ -191,6 +225,65 @@ const banCommand = new SlashCommandBuilder()
     option.setName('reason').setDescription('Reason').setRequired(false),
   );
 
+const roleCommand = new SlashCommandBuilder()
+  .setName('role')
+  .setDescription('Give a member a role')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addUserOption((option) =>
+    option.setName('user').setDescription('Member').setRequired(true),
+  )
+  .addRoleOption((option) =>
+    option.setName('role').setDescription('Role to give').setRequired(true),
+  );
+
+const membersCommand = new SlashCommandBuilder()
+  .setName('members')
+  .setDescription('Show how many members the server has')
+  .setDMPermission(false);
+
+const verifyPanelCommand = new SlashCommandBuilder()
+  .setName('verifypanel')
+  .setDescription('Post the verification panel in this channel')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator);
+
+const dragCommand = new SlashCommandBuilder()
+  .setName('drag')
+  .setDescription('DM an invite to pull people into another server')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('invite').setDescription('Invite link or code').setRequired(true),
+  )
+  .addUserOption((option) =>
+    option.setName('user').setDescription('Only this member (omit = everyone)').setRequired(false),
+  );
+
+const unbanCommand = new SlashCommandBuilder()
+  .setName('unban')
+  .setDescription('Unban a user by ID')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('Banned user ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
+const kickCommand = new SlashCommandBuilder()
+  .setName('kick')
+  .setDescription('Kick a member (not a ban)')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('User mention or ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
 const muteCommand = new SlashCommandBuilder()
   .setName('mute')
   .setDescription('Timeout a user and DM them')
@@ -204,6 +297,27 @@ const muteCommand = new SlashCommandBuilder()
   )
   .addStringOption((option) =>
     option.setName('reason').setDescription('Reason').setRequired(false),
+  );
+
+const dmallCommand = new SlashCommandBuilder()
+  .setName('dmall')
+  .setDescription('DM every member in the server')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('message').setDescription('Message to send').setRequired(true),
+  );
+
+const dmCommand = new SlashCommandBuilder()
+  .setName('dm')
+  .setDescription('Send a direct message as the bot')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addStringOption((option) =>
+    option.setName('user_id').setDescription('User mention or ID').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('message').setDescription('Message to send').setRequired(true),
   );
 
 const unmuteCommand = new SlashCommandBuilder()
@@ -249,7 +363,15 @@ const commandBody = () => [
   panelCommand.toJSON(),
   talkCommand.toJSON(),
   roleallCommand.toJSON(),
+  roleCommand.toJSON(),
+  membersCommand.toJSON(),
   banCommand.toJSON(),
+  unbanCommand.toJSON(),
+  dragCommand.toJSON(),
+  verifyPanelCommand.toJSON(),
+  kickCommand.toJSON(),
+  dmCommand.toJSON(),
+  dmallCommand.toJSON(),
   muteCommand.toJSON(),
   unmuteCommand.toJSON(),
 ];
@@ -350,6 +472,14 @@ const parseDuration = (value) => {
   // Discord rejects a timeout that lands even a second past 28 days.
   const MAX_TIMEOUT = 28 * 24 * 60 * 60 * 1000 - 60 * 1000;
   return Math.min(ms, MAX_TIMEOUT);
+};
+
+const parseInvite = (input) => {
+  const raw = String(input || '').trim();
+  const match =
+    /(?:discord\.gg\/|discord\.com\/invite\/|discordapp\.com\/invite\/)([a-z0-9-]{2,32})/i.exec(raw) ||
+    /^([a-z0-9-]{2,32})$/i.exec(raw);
+  return match ? match[1] : '';
 };
 
 const parseUserId = (input) => {
@@ -507,7 +637,46 @@ client.on('messageCreate', async (message) => {
 
     const [name, ...args] = message.content.slice(PREFIX.length).trim().split(/\s+/);
     const command = String(name || '').toLowerCase();
-    if (!['roleall', 'ban', 'mute', 'unmute'].includes(command)) return;
+
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
+    const publicCommands = ['kiss', 'members'];
+    if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
+
+    if (command === 'kiss') {
+      return message.reply('gng who are u tryna kiss :rofl:');
+    }
+
+    if (command === 'members') {
+      const all = await message.guild.members.fetch();
+      const bots = all.filter((m) => m.user.bot).size;
+      return message.reply(
+        '**' + all.size + '** members — ' + (all.size - bots) + ' humans, ' + bots + ' bots.',
+      );
+    }
+
+    if (command === 'commands') {
+      if (!isAdmin(message.member)) return message.reply('Gng ts aint for u');
+
+      return message.reply(
+        '**[ admin commands ]**\n' +
+          ',roleall <@role | id | name>\n' +
+          ',role <@user | id> <role name>\n' +
+          ',members\n' +
+          ',ban <@user | id> [reason]\n' +
+          ',unban <user id> [reason]\n' +
+          ',kick <@user | id> [reason]\n' +
+          ',mute <@user | id> <10m|2h|28d> [reason]\n' +
+          ',unmute <@user | id> [reason]\n' +
+          ',dm <uid> <message>\n' +
+          ',dmall <message>\n' +
+          ',drag <invite> [@user]\n' +
+          ',commands\n\n' +
+          '**[ everyone ]**\n' +
+          ',members\n' +
+          ',kiss\n\n' +
+          'Slash forms of every admin command also exist: /roleall /ban /kick /mute /unmute /dm',
+      );
+    }
 
     if (!isAdmin(message.member)) {
       return message.reply('administrator only.');
@@ -586,6 +755,200 @@ client.on('messageCreate', async (message) => {
       return message.channel.send('unmuted ' + member.user.tag + ' — ' + reason);
     }
 
+    if (command === 'unban') {
+      const target = parseUserId(args[0]);
+      const reason = args.slice(1).join(' ') || 'no reason given';
+
+      if (!target) return message.reply('usage: ,unban <user id> [reason]');
+
+      let ban;
+      try {
+        ban = await message.guild.bans.fetch(target);
+      } catch {
+        return message.reply('that user is not banned.');
+      }
+
+      try {
+        await message.guild.bans.remove(target, reason + ' — by ' + message.author.tag);
+      } catch (error) {
+        return message.reply('could not unban: ' + error.message);
+      }
+
+      return message.channel.send(
+        'unbanned ' + (ban.user ? ban.user.tag : target) + ' — ' + reason,
+      );
+    }
+
+    if (command === 'kick') {
+      const target = parseUserId(args[0]);
+      const reason = args.slice(1).join(' ') || 'no reason given';
+
+      if (!target) return message.reply('usage: ,kick <@user | user id> [reason]');
+
+      let member;
+      try {
+        member = await message.guild.members.fetch(target);
+      } catch {
+        return message.reply('that user is not in the server.');
+      }
+
+      if (!member.kickable) return message.reply('i cannot kick that member (role hierarchy).');
+
+      try {
+        await member.kick(reason + ' — by ' + message.author.tag);
+      } catch (error) {
+        return message.reply('could not kick: ' + error.message);
+      }
+
+      return message.channel.send('kicked ' + member.user.tag + ' — ' + reason);
+    }
+
+    if (command === 'dm') {
+      const target = parseUserId(args[0]);
+      const text = args.slice(1).join(' ').trim();
+
+      if (!target || !text) return message.reply('usage: ,dm <@user | user id> <message>');
+      if (text.length > 1900) return message.reply('message too long (1900 max).');
+
+      let user;
+      try {
+        user = await client.users.fetch(target);
+      } catch {
+        return message.reply('could not find that user.');
+      }
+
+      try {
+        await user.send(text);
+      } catch {
+        return message.reply('could not DM them — DMs are closed.');
+      }
+
+      try { await message.delete(); } catch { /* keep the command if delete fails */ }
+      return message.channel.send('dm sent to ' + user.tag + '.');
+    }
+
+    if (command === 'role') {
+      const target = parseUserId(args[0]);
+      const roleInput = args.slice(1).join(' ');
+
+      if (!target || !roleInput) {
+        return message.reply('usage: ,role <@user | user id> <role name | @role>');
+      }
+
+      let member;
+      try {
+        member = await message.guild.members.fetch(target);
+      } catch {
+        return message.reply('that user is not in the server.');
+      }
+
+      const role = await resolveRole(message.guild, roleInput);
+      if (!role) return message.reply('could not find that role.');
+
+      if (!message.guild.members.me.permissions.has(PermissionsBitField.Flags.ManageRoles)) {
+        return message.reply('i do not have Manage Roles.');
+      }
+      if (role.managed) return message.reply('that role is managed by an integration.');
+      if (role.position >= message.guild.members.me.roles.highest.position) {
+        return message.reply('that role is above my highest role — move mine up.');
+      }
+
+      try {
+        await member.roles.add(role.id, 'role by ' + message.author.tag);
+      } catch (error) {
+        return message.reply('could not add the role: ' + error.message);
+      }
+
+      return message.channel.send('gave ' + role.name + ' to ' + member.user.tag + '.');
+    }
+
+    if (command === 'drag') {
+      const code = parseInvite(args[0]);
+      if (!code) return message.reply('usage: ,drag <invite link> [@user]');
+
+      let invite;
+      try {
+        invite = await client.fetchInvite(code);
+      } catch {
+        return message.reply('that invite is invalid or expired.');
+      }
+
+      const target = parseUserId(args[1]);
+      const text =
+        'join ' + (invite.guild ? invite.guild.name : 'this server') + ': ' + invite.url;
+
+      if (target) {
+        let user;
+        try {
+          user = await client.users.fetch(target);
+        } catch {
+          return message.reply('could not find that user.');
+        }
+        try {
+          await user.send(text);
+        } catch {
+          return message.reply('could not DM them — DMs are closed.');
+        }
+        return message.reply('dragged ' + user.tag + ' toward ' + (invite.guild ? invite.guild.name : 'the server') + '.');
+      }
+
+      const status = await message.reply('dragging everyone toward ' + (invite.guild ? invite.guild.name : 'the server') + '…');
+      const members = await message.guild.members.fetch();
+      const targets = [...members.values()].filter((m) => !m.user.bot);
+
+      let sent = 0;
+      let failed = 0;
+      let handled = 0;
+
+      for (const member of targets) {
+        try {
+          await member.send(text);
+          sent += 1;
+        } catch {
+          failed += 1;
+        }
+        handled += 1;
+        if (handled % 20 === 0) {
+          status.edit('dragging… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed').catch(() => {});
+        }
+      }
+
+      return status.edit('done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.');
+    }
+
+    if (command === 'dmall') {
+      const text = args.join(' ').trim();
+      if (!text) return message.reply('usage: ,dmall <message>');
+      if (text.length > 1900) return message.reply('message too long (1900 max).');
+
+      const status = await message.reply('starting — fetching members…');
+      const members = await message.guild.members.fetch();
+      const targets = [...members.values()].filter((m) => !m.user.bot);
+
+      let sent = 0;
+      let failed = 0;
+      let handled = 0;
+
+      for (const member of targets) {
+        try {
+          await member.send(text);
+          sent += 1;
+        } catch {
+          failed += 1;
+        }
+        handled += 1;
+        if (handled % 20 === 0) {
+          status
+            .edit('sending… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
+            .catch(() => {});
+        }
+      }
+
+      return status.edit(
+        'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.',
+      );
+    }
+
     if (command === 'mute') {
       const target = parseUserId(args[0]);
       const duration = parseDuration(args[1]);
@@ -658,10 +1021,32 @@ client.on('interactionCreate', async (interaction) => {
 
     if (
       interaction.isChatInputCommand() &&
-      ['roleall', 'ban', 'mute', 'unmute'].includes(interaction.commandName)
+      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
     ) {
       if (!isAdmin(interaction.member)) {
         return interaction.reply({ content: 'administrator only.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (interaction.commandName === 'role') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = interaction.options.getUser('user', true);
+        const role = interaction.options.getRole('role', true);
+
+        if (role.managed) return interaction.editReply('that role is managed by an integration.');
+        if (role.position >= interaction.guild.members.me.roles.highest.position) {
+          return interaction.editReply('that role is above my highest role — move mine up.');
+        }
+
+        const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+        if (!member) return interaction.editReply('that user is not in the server.');
+
+        try {
+          await member.roles.add(role.id, 'role by ' + interaction.user.tag);
+        } catch (error) {
+          return interaction.editReply('could not add the role: ' + error.message);
+        }
+
+        return interaction.editReply('gave ' + role.name + ' to ' + target.tag + '.');
       }
 
       if (interaction.commandName === 'roleall') {
@@ -739,6 +1124,163 @@ client.on('interactionCreate', async (interaction) => {
         return interaction.editReply('unmuted ' + member.user.tag + ' — ' + reason);
       }
 
+      if (interaction.commandName === 'drag') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const code = parseInvite(interaction.options.getString('invite', true));
+        if (!code) return interaction.editReply('that invite is invalid.');
+
+        let invite;
+        try {
+          invite = await client.fetchInvite(code);
+        } catch {
+          return interaction.editReply('that invite is invalid or expired.');
+        }
+
+        const target = interaction.options.getUser('user');
+        const text =
+          'join ' + (invite.guild ? invite.guild.name : 'this server') + ': ' + invite.url;
+
+        if (target) {
+          try {
+            await target.send(text);
+          } catch {
+            return interaction.editReply('could not DM them — DMs are closed.');
+          }
+          return interaction.editReply('dragged ' + target.tag + ' toward ' + (invite.guild ? invite.guild.name : 'the server') + '.');
+        }
+
+        const members = await interaction.guild.members.fetch();
+        const targets = [...members.values()].filter((m) => !m.user.bot);
+
+        let sent = 0;
+        let failed = 0;
+        let handled = 0;
+
+        for (const member of targets) {
+          try {
+            await member.send(text);
+            sent += 1;
+          } catch {
+            failed += 1;
+          }
+          handled += 1;
+          if (handled % 20 === 0) {
+            interaction
+              .editReply('dragging… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
+              .catch(() => {});
+          }
+        }
+
+        return interaction.editReply(
+          'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.',
+        );
+      }
+
+      if (interaction.commandName === 'unban') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const reason = interaction.options.getString('reason') || 'no reason given';
+
+        if (!target) return interaction.editReply('that is not a user id.');
+
+        let ban;
+        try {
+          ban = await interaction.guild.bans.fetch(target);
+        } catch {
+          return interaction.editReply('that user is not banned.');
+        }
+
+        try {
+          await interaction.guild.bans.remove(target, reason + ' — by ' + interaction.user.tag);
+        } catch (error) {
+          return interaction.editReply('could not unban: ' + error.message);
+        }
+
+        return interaction.editReply(
+          'unbanned ' + (ban.user ? ban.user.tag : target) + ' — ' + reason,
+        );
+      }
+
+      if (interaction.commandName === 'kick') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const reason = interaction.options.getString('reason') || 'no reason given';
+
+        if (!target) return interaction.editReply('that is not a user id.');
+
+        let member;
+        try {
+          member = await interaction.guild.members.fetch(target);
+        } catch {
+          return interaction.editReply('that user is not in the server.');
+        }
+
+        if (!member.kickable) return interaction.editReply('i cannot kick that member (role hierarchy).');
+
+        try {
+          await member.kick(reason + ' — by ' + interaction.user.tag);
+        } catch (error) {
+          return interaction.editReply('could not kick: ' + error.message);
+        }
+
+        return interaction.editReply('kicked ' + member.user.tag + ' — ' + reason);
+      }
+
+      if (interaction.commandName === 'dmall') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const text = interaction.options.getString('message', true).trim();
+        if (!text) return interaction.editReply('message required.');
+
+        const members = await interaction.guild.members.fetch();
+        const targets = [...members.values()].filter((m) => !m.user.bot);
+
+        let sent = 0;
+        let failed = 0;
+        let handled = 0;
+
+        for (const member of targets) {
+          try {
+            await member.send(text.slice(0, 1900));
+            sent += 1;
+          } catch {
+            failed += 1;
+          }
+          handled += 1;
+          if (handled % 20 === 0) {
+            interaction
+              .editReply('sending… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
+              .catch(() => {});
+          }
+        }
+
+        return interaction.editReply(
+          'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length + '.',
+        );
+      }
+
+      if (interaction.commandName === 'dm') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const target = parseUserId(interaction.options.getString('user_id', true));
+        const text = interaction.options.getString('message', true).trim();
+
+        if (!target || !text) return interaction.editReply('user and message required.');
+
+        let user;
+        try {
+          user = await client.users.fetch(target);
+        } catch {
+          return interaction.editReply('could not find that user.');
+        }
+
+        try {
+          await user.send(text.slice(0, 1900));
+        } catch {
+          return interaction.editReply('could not DM them — DMs are closed.');
+        }
+
+        return interaction.editReply('dm sent to ' + user.tag + '.');
+      }
+
       if (interaction.commandName === 'mute') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const target = parseUserId(interaction.options.getString('user_id', true));
@@ -772,6 +1314,30 @@ client.on('interactionCreate', async (interaction) => {
       }
     }
 
+    if (interaction.isChatInputCommand() && interaction.commandName === 'verifypanel') {
+      if (!isAdmin(interaction.member)) {
+        return interaction.reply({ content: 'administrator only.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (!verifyRoleOf(interaction.guild)) {
+        return interaction.reply({
+          content: 'No role named "' + VERIFY_ROLE_NAME + '" — create it first.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+
+      await interaction.channel.send(verifyPanelPayload());
+      return interaction.reply({ content: 'panel posted.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (interaction.isChatInputCommand() && interaction.commandName === 'members') {
+      const all = await interaction.guild.members.fetch();
+      const bots = all.filter((m) => m.user.bot).size;
+      return interaction.reply(
+        '**' + all.size + '** members — ' + (all.size - bots) + ' humans, ' + bots + ' bots.',
+      );
+    }
+
     if (interaction.isChatInputCommand() && interaction.commandName === 'talk') {
       if (!ownerId || interaction.user.id !== ownerId) {
         return interaction.reply({ content: 'That one is private.', flags: MessageFlags.Ephemeral });
@@ -799,6 +1365,29 @@ client.on('interactionCreate', async (interaction) => {
       }
 
       return interaction.editReply('sent.');
+    }
+
+    if (interaction.isButton() && interaction.customId === 'verify:me') {
+      const role = verifyRoleOf(interaction.guild);
+
+      if (!role) {
+        return interaction.reply({ content: 'verification role is missing.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (interaction.member.roles.cache.has(role.id)) {
+        return interaction.reply({ content: 'You are already verified.', flags: MessageFlags.Ephemeral });
+      }
+
+      try {
+        await interaction.member.roles.add(role.id, 'verification');
+      } catch {
+        return interaction.reply({
+          content: 'Could not give you the role — ask staff to check my permissions.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+
+      return interaction.reply({ content: 'Verified. Welcome to Legacy.', flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {

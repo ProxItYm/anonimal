@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Legacy — verification</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #07080b; color: #eef1f7;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 32px; text-align: center;
+    border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
+    background: linear-gradient(180deg, #15181d, #101215);
+    box-shadow: 0 30px 70px -40px #000;
+  }
+  .mark { width: 64px; height: 64px; margin: 0 auto 14px; }
+  h1 { margin: 0 0 8px; font-size: 20px; letter-spacing: -.02em; }
+  p { margin: 0; color: #98a1ae; font-size: 14px; line-height: 1.6; }
+  .state { margin-top: 20px; font-size: 14px; font-weight: 600; }
+  .ok { color: #5eead4; }
+  .err { color: #ff8a8a; }
+  a { color: #c7c2ff; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <img class="mark" src="assets/logo-mark.png" alt="">
+    <h1>Verification</h1>
+    <p id="status">Checking your Discord authorisation…</p>
+    <div class="state" id="state"></div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    const params = new URLSearchParams(location.hash.slice(1));
+    const tokenValue = params.get('access_token');
+    const status = document.getElementById('status');
+    const state = document.getElementById('state');
+
+    const fail = (message) => {
+      status.textContent = message;
+      state.className = 'state err';
+      state.textContent = 'Not verified';
+    };
+
+    (async () => {
+      if (!tokenValue) return fail('No Discord token in this link. Start again from the verify button.');
+
+      try {
+        const res = await fetch((window.ANONIMAL_API || '') + '/api/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: tokenValue }),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) return fail(data.error || 'Verification failed.');
+
+        status.textContent = 'You are verified. Head back to Discord.';
+        state.className = 'state ok';
+        state.textContent = 'Verified as ' + (data.user || 'you');
+        history.replaceState(null, '', location.pathname);
+      } catch {
+        fail('Could not reach the verification service.');
+      }
+    })();
+  </script>
+</body>
+</html>

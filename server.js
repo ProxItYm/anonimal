@@ -674,6 +674,72 @@ app.delete('/api/releases/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------- discord verification ---------- */
+
+const BOT_TOKEN_FILE = path.join(
+  process.env.LOCALAPPDATA || __dirname,
+  'anonimal',
+  'discord.token',
+);
+
+const readBotToken = () => {
+  if (process.env.DISCORD_TOKEN) return process.env.DISCORD_TOKEN;
+  try {
+    return fs.readFileSync(BOT_TOKEN_FILE, 'utf8').trim();
+  } catch {
+    return '';
+  }
+};
+
+app.post('/api/verify', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { access_token: accessToken } = req.body || {};
+
+  if (typeof accessToken !== 'string' || accessToken.length < 20) {
+    return res.status(400).json({ error: 'missing token' });
+  }
+
+  const botToken = readBotToken();
+  if (!botToken) return res.status(503).json({ error: 'bot not configured' });
+
+  const guildId = process.env.VERIFY_GUILD_ID || CONFIG.verifyGuildId;
+  const roleId = process.env.VERIFY_ROLE_ID || CONFIG.verifyRoleId;
+  if (!guildId || !roleId) return res.status(503).json({ error: 'verification not configured' });
+
+  try {
+    const meRes = await fetch('https://discord.com/api/v10/users/@me', {
+      headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (!meRes.ok) return res.status(401).json({ error: 'invalid discord token' });
+    const me = await meRes.json();
+
+    const add = await fetch(
+      'https://discord.com/api/v10/guilds/' + guildId + '/members/' + me.id + '/roles/' + roleId,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bot ' + botToken,
+          'X-Audit-Log-Reason': 'verification',
+        },
+      },
+    );
+
+    if (add.status === 204) {
+      logSecurity('verify_success', req, { discordId: me.id });
+      return res.json({ ok: true, user: me.username });
+    }
+
+    if (add.status === 404) {
+      return res.status(404).json({ error: 'join the server first, then verify' });
+    }
+
+    logSecurity('verify_failed', req, { discordId: me.id, status: add.status });
+    return res.status(502).json({ error: 'could not assign the role' });
+  } catch {
+    return res.status(502).json({ error: 'discord unreachable' });
+  }
+});
+
 /* ---------- console bundle (auth only) ---------- */
 
 const CONSOLE_DIR = path.join(__dirname, 'console');

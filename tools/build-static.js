@@ -24,6 +24,7 @@ const entries = [
   'admin.css',
   'admin.js',
   'api.js',
+  'verify.html',
 ];
 
 const copy = (from, to) => {

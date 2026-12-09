@@ -12,6 +12,8 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
+  ChannelType,
   MessageFlags,
   version: discordVersion,
 } = require('discord.js');
@@ -535,13 +537,21 @@ const resolveRole = async (guild, input) => {
   const raw = String(input || '').trim();
   if (!raw) return null;
 
-  const mention = /^<@&(\d+)>/.exec(raw);
-  if (mention) {
-    return guild.roles.cache.get(mention[1]) || guild.roles.fetch(mention[1]).catch(() => null);
-  }
+  try {
+    await guild.roles.fetch();
+  } catch { /* use whatever is cached */ }
 
-  if (/^\d{5,25}$/.test(raw)) {
-    return guild.roles.cache.get(raw) || guild.roles.fetch(raw).catch(() => null);
+  const mention = /^<@&(\d+)>/.exec(raw);
+  const id = mention ? mention[1] : /^\d{5,25}$/.test(raw) ? raw : null;
+
+  if (id) {
+    const cached = guild.roles.cache.get(id);
+    if (cached) return cached;
+    try {
+      return await guild.roles.fetch(id);
+    } catch {
+      return null;
+    }
   }
 
   const name = raw.replace(/^@/, '').toLowerCase();
@@ -1422,6 +1432,72 @@ client.on('interactionCreate', async (interaction) => {
       }
 
       return interaction.editReply('sent.');
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === 'ticket:open') {
+      const labels = {
+        general: 'General Questions',
+        verify: 'Verify Issues',
+        reverse: 'Requests For Reverse Engineering',
+        boost: 'Boost & Pay Requests',
+      };
+
+      const value = interaction.values[0];
+      const label = labels[value] || 'Support';
+
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+      const guild = interaction.guild;
+      const parentId = interaction.channel && interaction.channel.parentId;
+
+      let channel;
+      try {
+        channel = await guild.channels.create({
+          name: 'ticket-' + interaction.user.username.slice(0, 20),
+          type: ChannelType.GuildText,
+          parent: parentId || null,
+          topic: label + ' — opened by ' + interaction.user.tag,
+          permissionOverwrites: [
+            { id: guild.roles.everyone.id, deny: ['ViewChannel'] },
+            {
+              id: interaction.user.id,
+              allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'AttachFiles'],
+            },
+            {
+              id: client.user.id,
+              allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'],
+            },
+            ...(ownerId
+              ? [{
+                  id: ownerId,
+                  allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'],
+                }]
+              : []),
+          ],
+        });
+      } catch (error) {
+        console.error('[bot] ticket create failed:', error.message);
+        return interaction.editReply('could not open a ticket — check my Manage Channels permission.');
+      }
+
+      await channel
+        .send({
+          content: '<@' + interaction.user.id + '>',
+          embeds: [
+            new EmbedBuilder()
+              .setColor(0x8b7dff)
+              .setTitle(label)
+              .setDescription(
+                'Thanks — a member of staff will be with you shortly.\n\n' +
+                'Describe the issue in detail, screenshots help.',
+              )
+              .setFooter({ text: 'Opened by ' + interaction.user.tag })
+              .setTimestamp(),
+          ],
+        })
+        .catch(() => {});
+
+      return interaction.editReply('ticket opened: <#' + channel.id + '>');
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {

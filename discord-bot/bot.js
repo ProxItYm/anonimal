@@ -411,6 +411,7 @@ const PREFIX_COMMANDS = String(process.env.PREFIX_COMMANDS || '').toLowerCase() 
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
     ...(PREFIX_COMMANDS ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
   ],
 });
@@ -570,6 +571,22 @@ const resolveRole = async (guild, input) => {
   );
 };
 
+const fetchMembersSafe = async (guild) => {
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 25000));
+
+  try {
+    const members = await Promise.race([guild.members.fetch(), timeout]);
+    if (!members) {
+      console.log('[bot] member fetch timed out, using cache (' + guild.members.cache.size + ')');
+      return guild.members.cache;
+    }
+    return members;
+  } catch (error) {
+    console.log('[bot] member fetch failed: ' + error.message);
+    return guild.members.cache;
+  }
+};
+
 const applyRoleToAll = async (guild, role, onProgress) => {
   const me = guild.members.me;
 
@@ -583,7 +600,7 @@ const applyRoleToAll = async (guild, role, onProgress) => {
     return { ok: false, error: 'that role is above my highest role — move mine up.' };
   }
 
-  const members = await guild.members.fetch();
+  const members = await fetchMembersSafe(guild);
   const queue = [...members.values()].filter(
     (member) => !member.user.bot && !member.roles.cache.has(role.id),
   );
@@ -712,7 +729,7 @@ client.on('messageCreate', async (message) => {
     }
 
     if (command === 'members') {
-      const all = await message.guild.members.fetch();
+      const all = await fetchMembersSafe(message.guild);
       const bots = all.filter((m) => m.user.bot).size;
       return message.reply(
         '**' + all.size + '** members — ' + (all.size - bots) + ' humans, ' + bots + ' bots.',
@@ -996,7 +1013,7 @@ client.on('messageCreate', async (message) => {
       if (text.length > 1900) return message.reply('message too long (1900 max).');
 
       const status = await message.reply('starting — fetching members…');
-      const members = await message.guild.members.fetch();
+      const members = await fetchMembersSafe(message.guild);
       const targets = [...members.values()].filter((m) => !m.user.bot);
 
       let sent = 0;
@@ -1322,7 +1339,7 @@ client.on('interactionCreate', async (interaction) => {
         const text = interaction.options.getString('message', true).trim();
         if (!text) return interaction.editReply('message required.');
 
-        const members = await interaction.guild.members.fetch();
+        const members = await fetchMembersSafe(interaction.guild);
         const targets = [...members.values()].filter((m) => !m.user.bot);
 
         let sent = 0;
@@ -1422,7 +1439,7 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isChatInputCommand() && interaction.commandName === 'members') {
-      const all = await interaction.guild.members.fetch();
+      const all = await fetchMembersSafe(interaction.guild);
       const bots = all.filter((m) => m.user.bot).size;
       return interaction.reply(
         '**' + all.size + '** members — ' + (all.size - bots) + ' humans, ' + bots + ' bots.',

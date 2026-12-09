@@ -57,7 +57,7 @@
     if (clientId) {
       retry.href =
         'https://discord.com/oauth2/authorize?client_id=' + clientId +
-        '&response_type=code&scope=identify&prompt=consent&redirect_uri=' + encodeURIComponent(redirect);
+        '&response_type=code&scope=identify%20guilds.join&prompt=consent&redirect_uri=' + encodeURIComponent(redirect);
     }
 
     const fail = (message) => {
@@ -102,7 +102,7 @@
 
         try { localStorage.setItem('legacy_verified', '1'); } catch { /* ignore */ }
 
-        status.textContent = 'You are verified. The site is unlocked.';
+        status.textContent = 'You are verified and in the server. The site is unlocked.';
         state.className = 'state ok';
         state.textContent = 'Verified as ' + (data.user || 'you');
         history.replaceState(null, '', location.pathname);

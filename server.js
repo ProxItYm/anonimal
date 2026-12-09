@@ -802,6 +802,36 @@ const verifyWithToken = async (req, res, accessToken) => {
     if (!meRes.ok) return res.status(401).json({ error: 'invalid discord token' });
     const me = await meRes.json();
 
+    const memberRes = await fetch(
+      'https://discord.com/api/v10/guilds/' + guildId + '/members/' + me.id,
+      { headers: { Authorization: 'Bot ' + botToken } },
+    );
+
+    // Not in the server yet: add them with the token they just authorised,
+    // and hand them the verified role in the same request.
+    if (memberRes.status === 404) {
+      const join = await fetch(
+        'https://discord.com/api/v10/guilds/' + guildId + '/members/' + me.id,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: 'Bot ' + botToken,
+            'Content-Type': 'application/json',
+            'X-Audit-Log-Reason': 'verification',
+          },
+          body: JSON.stringify({ access_token: accessToken, roles: [roleId] }),
+        },
+      );
+
+      if (join.status === 201 || join.status === 204) {
+        logSecurity('verify_join', req, { discordId: me.id });
+        return res.json({ ok: true, user: me.username, joined: true });
+      }
+
+      logSecurity('verify_join_failed', req, { discordId: me.id, status: join.status });
+      return res.status(502).json({ error: 'could not add you to the server — re-verify to grant join access' });
+    }
+
     const add = await fetch(
       'https://discord.com/api/v10/guilds/' + guildId + '/members/' + me.id + '/roles/' + roleId,
       {
@@ -815,11 +845,7 @@ const verifyWithToken = async (req, res, accessToken) => {
 
     if (add.status === 204) {
       logSecurity('verify_success', req, { discordId: me.id });
-      return res.json({ ok: true, user: me.username });
-    }
-
-    if (add.status === 404) {
-      return res.status(404).json({ error: 'join the server first, then verify' });
+      return res.json({ ok: true, user: me.username, joined: false });
     }
 
     logSecurity('verify_failed', req, { discordId: me.id, status: add.status });

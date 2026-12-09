@@ -26,7 +26,19 @@ if ((Test-Path $cloudflared) -and -not (Get-Process cloudflared -ErrorAction Sil
   Write-Log 'tunnel already running or missing'
 }
 
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 12
+
+# Keep the public site pointing at whatever tunnel URL we just got.
+try {
+  node tools/tunnel-url.js | Out-Null
+  node tools/build-static.js | Out-Null
+  git add docs panel-url.txt 2>$null
+  git commit -m "Publish tunnel URL" 2>$null | Out-Null
+  git push 2>$null | Out-Null
+  Write-Log 'site republished'
+} catch {
+  Write-Log 'publish step failed'
+}
 
 $bot = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
   Where-Object { $_.CommandLine -like '*bot.js*' }

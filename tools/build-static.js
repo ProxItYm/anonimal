@@ -72,9 +72,17 @@ if (fs.existsSync(adminPath)) {
 
 // The staff console is a static page on this site; it talks to the panel API
 // over HTTPS with a bearer token issued at sign-in.
+let clientId = '';
+try {
+  const envText = fs.readFileSync(path.join(ROOT, 'discord-bot', '.env'), 'utf8');
+  const match = /^CLIENT_ID=(\d+)/m.exec(envText);
+  if (match) clientId = match[1];
+} catch { /* ignore */ }
+
 fs.writeFileSync(
   path.join(OUT_DIR, 'api.js'),
-  'window.ANONIMAL_API = ' + JSON.stringify(panelOrigin) + ';\n',
+  'window.ANONIMAL_API = ' + JSON.stringify(panelOrigin) + ';\n' +
+    'window.ANONIMAL_CLIENT_ID = ' + JSON.stringify(clientId) + ';\n',
 );
 
 const copyDir = (from, to) => {

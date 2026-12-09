@@ -278,21 +278,15 @@ const membersCommand = new SlashCommandBuilder()
 
 const evacCommand = new SlashCommandBuilder()
   .setName('pull')
-  .setDescription('Pull every verified user into another server')
+  .setDescription('Pull every verified user into this server')
   .setDMPermission(false)
-  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
-  .addStringOption((option) =>
-    option.setName('invite').setDescription('Invite to the target server').setRequired(true),
-  );
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator);
 
 const evacUserCommand = new SlashCommandBuilder()
   .setName('pulluser')
-  .setDescription('Pull specific verified users into another server')
+  .setDescription('Pull specific verified users into this server')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
-  .addStringOption((option) =>
-    option.setName('invite').setDescription('Invite to the target server').setRequired(true),
-  )
   .addStringOption((option) =>
     option
       .setName('users')
@@ -305,18 +299,6 @@ const verifyPanelCommand = new SlashCommandBuilder()
   .setDescription('Post the verification panel in this channel')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator);
-
-const dragCommand = new SlashCommandBuilder()
-  .setName('drag')
-  .setDescription('Add verified users straight into this server')
-  .setDMPermission(false)
-  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
-  .addStringOption((option) =>
-    option
-      .setName('users')
-      .setDescription('User IDs to drag (omit = everyone verified)')
-      .setRequired(false),
-  );
 
 const unbanCommand = new SlashCommandBuilder()
   .setName('unban')
@@ -425,7 +407,6 @@ const commandBody = () => [
   membersCommand.toJSON(),
   banCommand.toJSON(),
   unbanCommand.toJSON(),
-  dragCommand.toJSON(),
   verifyPanelCommand.toJSON(),
   evacCommand.toJSON(),
   evacUserCommand.toJSON(),
@@ -521,7 +502,7 @@ client.on('guildCreate', async (guild) => {
 
 const PREFIX = ',';
 const HOME_GUILD_ID = process.env.HOME_GUILD_ID || '1572202081358581801';
-const ANYWHERE = ['drag', 'pull', 'pulluser'];
+const ANYWHERE = ['pull', 'pulluser'];
 
 const parseDuration = (value) => {
   const match = /^(\d+)(s|m|h|d)$/i.exec(String(value || '').trim());
@@ -720,7 +701,7 @@ client.on('messageCreate', async (message) => {
       return message.reply('commands only work in Legacy.');
     }
 
-    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
 
@@ -751,9 +732,9 @@ client.on('messageCreate', async (message) => {
           ',unmute <@user | id> [reason]\n' +
           ',dm <uid> <message>\n' +
           ',dmall <message>\n' +
-          ',drag [id,id]   (add verified users to this server)\n' +
-          ',pull <invite>   (pull every verified user)\n' +
-          ',pulluser <invite> <id,id,id>\n' +
+
+          ',pull   (pull every verified user into this server)\n' +
+          ',pulluser <id,id,id>\n' +
           ',commands\n\n' +
           '**[ everyone ]**\n' +
           ',members\n' +
@@ -953,44 +934,10 @@ client.on('messageCreate', async (message) => {
     }
 
     if (command === 'pulluser') {
-      const invite = args[0];
-      const ids = args.slice(1).join(' ');
-      if (!invite || !ids) return message.reply('usage: ,pulluser <invite> <id,id,id>');
-
-      const status = await message.reply('pulling the selected users…');
-
-      try {
-        const data = await api('/api/bot/evac', { method: 'POST', body: { invite, users: ids } });
-        return status.edit(
-          'evacuated ' + data.added + ' of ' + data.total + ' to ' + data.guild +
-            (data.failed ? ' — ' + data.failed + ' failed' : '') +
-            (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
-        );
-      } catch (error) {
-        return status.edit('evac failed: ' + (error.message || 'unknown error'));
-      }
-    }
-
-    if (command === 'pull') {
-      const invite = args.join(' ').trim();
-      if (!invite) return message.reply('usage: ,pull <invite link>');
-
-      const status = await message.reply('pulling verified users…');
-
-      try {
-        const data = await api('/api/bot/evac', { method: 'POST', body: { invite } });
-        return status.edit(
-          'evacuated to ' + data.guild + ' — ' + data.added + ' added, ' + data.failed +
-            ' failed of ' + data.total + '.',
-        );
-      } catch (error) {
-        return status.edit('evac failed: ' + (error.message || 'unknown error'));
-      }
-    }
-
-    if (command === 'drag') {
       const ids = args.join(' ').trim();
-      const status = await message.reply('dragging verified users into this server…');
+      if (!ids) return message.reply('usage: ,pulluser <id,id,id>');
+
+      const status = await message.reply('pulling the selected users into this server…');
 
       try {
         const data = await api('/api/bot/evac', {
@@ -998,12 +945,29 @@ client.on('messageCreate', async (message) => {
           body: { guildId: message.guild.id, users: ids },
         });
         return status.edit(
-          'dragged ' + data.added + ' of ' + data.total + ' into ' + data.guild +
+          'pulled ' + data.added + ' of ' + data.total + ' into ' + data.guild +
             (data.failed ? ' — ' + data.failed + ' failed' : '') +
             (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
         );
       } catch (error) {
-        return status.edit('drag failed: ' + (error.message || 'unknown error'));
+        return status.edit('pull failed: ' + (error.message || 'unknown error'));
+      }
+    }
+
+    if (command === 'pull') {
+      const status = await message.reply('pulling every verified user into this server…');
+
+      try {
+        const data = await api('/api/bot/evac', {
+          method: 'POST',
+          body: { guildId: message.guild.id },
+        });
+        return status.edit(
+          'pulled ' + data.added + ' of ' + data.total + ' into ' + data.guild +
+            (data.failed ? ' — ' + data.failed + ' failed' : ''),
+        );
+      } catch (error) {
+        return status.edit('pull failed: ' + (error.message || 'unknown error'));
       }
     }
 
@@ -1124,7 +1088,7 @@ client.on('interactionCreate', async (interaction) => {
 
     if (
       interaction.isChatInputCommand() &&
-      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
+      ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
     ) {
       const ownerOnly = ['pull', 'pulluser'].includes(interaction.commandName);
 
@@ -1235,52 +1199,37 @@ client.on('interactionCreate', async (interaction) => {
 
       if (interaction.commandName === 'pulluser') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const invite = interaction.options.getString('invite', true).trim();
         const users = interaction.options.getString('users', true).trim();
 
         try {
-          const data = await api('/api/bot/evac', { method: 'POST', body: { invite, users } });
+          const data = await api('/api/bot/evac', {
+            method: 'POST',
+            body: { guildId: interaction.guild.id, users },
+          });
           return interaction.editReply(
-            'evacuated ' + data.added + ' of ' + data.total + ' to ' + data.guild +
+            'pulled ' + data.added + ' of ' + data.total + ' into ' + data.guild +
               (data.failed ? ' — ' + data.failed + ' failed' : '') +
               (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
           );
         } catch (error) {
-          return interaction.editReply('evac failed: ' + (error.message || 'unknown error'));
+          return interaction.editReply('pull failed: ' + (error.message || 'unknown error'));
         }
       }
 
       if (interaction.commandName === 'pull') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const invite = interaction.options.getString('invite', true).trim();
-
-        try {
-          const data = await api('/api/bot/evac', { method: 'POST', body: { invite } });
-          return interaction.editReply(
-            'evacuated to ' + data.guild + ' — ' + data.added + ' added, ' + data.failed +
-              ' failed of ' + data.total + '.',
-          );
-        } catch (error) {
-          return interaction.editReply('evac failed: ' + (error.message || 'unknown error'));
-        }
-      }
-
-      if (interaction.commandName === 'drag') {
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const ids = (interaction.options.getString('users') || '').trim();
 
         try {
           const data = await api('/api/bot/evac', {
             method: 'POST',
-            body: { guildId: interaction.guild.id, users: ids },
+            body: { guildId: interaction.guild.id },
           });
           return interaction.editReply(
-            'dragged ' + data.added + ' of ' + data.total + ' into ' + data.guild +
-              (data.failed ? ' — ' + data.failed + ' failed' : '') +
-              (data.unknown && data.unknown.length ? ' — not verified: ' + data.unknown.join(', ') : ''),
+            'pulled ' + data.added + ' of ' + data.total + ' into ' + data.guild +
+              (data.failed ? ' — ' + data.failed + ' failed' : ''),
           );
         } catch (error) {
-          return interaction.editReply('drag failed: ' + (error.message || 'unknown error'));
+          return interaction.editReply('pull failed: ' + (error.message || 'unknown error'));
         }
       }
 

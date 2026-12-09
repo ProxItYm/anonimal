@@ -1,0 +1,70 @@
+services:
+  - type: web
+    name: legacy-panel
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/releases
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HTTPS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: BOT_SECRET
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: PANEL_PASSPHRASE
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: CLIENT_SECRET
+        sync: false
+      - key: VERIFY_GUILD_ID
+        sync: false
+      - key: VERIFY_ROLE_ID
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://proxitym.github.io
+    disk:
+      name: legacy-data
+      mountPath: /var/data
+      sizeGB: 1
+
+  - type: worker
+    name: legacy-bot
+    runtime: node
+    plan: starter
+    buildCommand: cd discord-bot && npm install
+    startCommand: node bot.js
+    rootDir: discord-bot
+    envVars:
+      - key: API_URL
+        value: https://legacy-panel.onrender.com
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: GUILD_ID
+        sync: false
+      - key: BOT_SECRET
+        sync: false
+      - key: PREFIX_COMMANDS
+        value: "true"
+      - key: ANTI_INVITE
+        value: "true"
+      - key: WELCOME_CHANNEL_ID
+        sync: false
+      - key: WELCOME_BANNER_URL
+        value: https://proxitym.github.io/anonimal/assets/banner.png
+      - key: VERIFY_REDIRECT
+        value: https://proxitym.github.io/anonimal/verify.html
+      - key: VERIFY_ROLE_NAME
+        value: veRified

@@ -40,12 +40,12 @@ try {
   Write-Log 'publish step failed'
 }
 
-$bot = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
-  Where-Object { $_.CommandLine -like '*bot.js*' }
-
-if (-not $bot) {
-  Start-Process -FilePath 'node' -ArgumentList 'bot.js' -WorkingDirectory (Join-Path $root 'discord-bot') -WindowStyle Hidden
-  Write-Log 'started bot'
-} else {
-  Write-Log 'bot already running'
-}
+# The Discord bot runs on Bothosting now. Start it locally only if that host
+# is gone: uncomment the block below.
+# $bot = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+#   Where-Object { $_.CommandLine -like '*bot.js*' }
+# if (-not $bot) {
+#   Start-Process -FilePath 'node' -ArgumentList 'bot.js' -WorkingDirectory (Join-Path $root 'discord-bot') -WindowStyle Hidden
+#   Write-Log 'started bot (local fallback)'
+# }
+Write-Log 'bot is hosted — local panel + tunnel only'

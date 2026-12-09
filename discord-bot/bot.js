@@ -1434,6 +1434,29 @@ client.on('interactionCreate', async (interaction) => {
       return interaction.editReply('sent.');
     }
 
+    if (interaction.isButton() && interaction.customId === 'ticket:close') {
+      const canClose =
+        (ownerId && interaction.user.id === ownerId) ||
+        (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.ManageChannels)) ||
+        (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.Administrator));
+
+      if (!canClose) {
+        return interaction.reply({
+          content: 'Only staff can close this ticket.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+
+      await interaction.reply({ content: 'Closing ticket…', flags: MessageFlags.Ephemeral });
+
+      const channel = interaction.channel;
+      setTimeout(() => {
+        channel.delete('ticket closed by ' + interaction.user.tag).catch(() => {});
+      }, 1200);
+
+      return;
+    }
+
     if (interaction.isStringSelectMenu() && interaction.customId === 'ticket:open') {
       const labels = {
         general: 'General Questions',
@@ -1493,6 +1516,14 @@ client.on('interactionCreate', async (interaction) => {
               )
               .setFooter({ text: 'Opened by ' + interaction.user.tag })
               .setTimestamp(),
+          ],
+          components: [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId('ticket:close')
+                .setLabel('Close ticket')
+                .setStyle(ButtonStyle.Danger),
+            ),
           ],
         })
         .catch(() => {});

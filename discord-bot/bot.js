@@ -29,8 +29,17 @@ const readTokenFile = () => {
   }
 };
 
-const TOKEN = process.env.DISCORD_TOKEN || readTokenFile() || '';
-const CLIENT_ID = process.env.CLIENT_ID || '';
+const TOKEN =
+  process.env.DISCORD_TOKEN ||
+  process.env.BOT_TOKEN ||
+  process.env.TOKEN ||
+  readTokenFile() ||
+  '';
+const CLIENT_ID =
+  process.env.CLIENT_ID ||
+  process.env.APPLICATION_ID ||
+  process.env.BOT_CLIENT_ID ||
+  '';
 const GUILD_ID = process.env.GUILD_ID || '';
 let API_URL = (process.env.API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
@@ -66,7 +75,13 @@ const TICK = String.fromCharCode(96);
 const STATE_FILE = path.join(__dirname, 'panel-messages.json');
 
 if (!TOKEN || !CLIENT_ID || !BOT_SECRET) {
-  console.error('[bot] DISCORD_TOKEN, CLIENT_ID and BOT_SECRET must be set in .env');
+  const missing = [];
+  if (!TOKEN) missing.push('DISCORD_TOKEN (or BOT_TOKEN)');
+  if (!CLIENT_ID) missing.push('CLIENT_ID');
+  if (!BOT_SECRET) missing.push('BOT_SECRET');
+
+  console.error('[bot] missing env: ' + missing.join(', '));
+  console.error('[bot] visible keys: ' + Object.keys(process.env).filter((k) => k.indexOf('DISCORD') === 0 || k.indexOf('BOT') === 0 || k.indexOf('CLIENT') === 0).join(', '));
   process.exit(1);
 }
 

@@ -32,7 +32,26 @@ const readTokenFile = () => {
 const TOKEN = process.env.DISCORD_TOKEN || readTokenFile() || '';
 const CLIENT_ID = process.env.CLIENT_ID || '';
 const GUILD_ID = process.env.GUILD_ID || '';
-const API_URL = (process.env.API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+let API_URL = (process.env.API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+// When hosted away from the panel, discover its public origin from the site
+// so a tunnel restart doesn't strand the bot.
+const discoverApi = async () => {
+  if (String(process.env.API_DISCOVERY || 'true').toLowerCase() === 'false') return;
+  try {
+    const res = await fetch(
+      'https://proxitym.github.io/anonimal/api.js?ts=' + Date.now(),
+      { signal: AbortSignal.timeout(8000) },
+    );
+    if (!res.ok) return;
+    const text = await res.text();
+    const match = /ANONIMAL_API\s*=\s*"([^"]+)"/.exec(text);
+    if (match && match[1] && !match[1].includes('localhost')) {
+      API_URL = match[1].replace(/\/+$/, '');
+      console.log('[bot] panel api discovered: ' + API_URL);
+    }
+  } catch { /* keep configured value */ }
+};
 const PANEL_URL = (process.env.PANEL_URL || '').trim().replace(/\/+$/, '');
 
 const isPublicUrl = (value) =>
@@ -1575,9 +1594,26 @@ const ensureIntents = async () => {
 };
 
 (async () => {
+  await discoverApi();
   await ensureIntents();
 
-  client.login(TOKEN).catch((error) => {
+  if (process.env.PORT) {
+  try {
+    const http = require('http');
+    http
+      .createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end('legacy bot: ' + (client.isReady() ? 'online' : 'starting'));
+      })
+      .listen(Number(process.env.PORT), '0.0.0.0', () => {
+        console.log('[bot] health server on :' + process.env.PORT);
+      });
+  } catch (error) {
+    console.error('[bot] health server failed:', error.message);
+  }
+}
+
+client.login(TOKEN).catch((error) => {
     const message = String(error && error.message ? error.message : error);
     console.error('[bot] login failed: ' + message);
 

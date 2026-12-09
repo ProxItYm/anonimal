@@ -79,6 +79,11 @@
 
       const code = query.get('code');
       if (!code) {
+        if (clientId) {
+          status.textContent = 'Redirecting you to Discord…';
+          location.replace(retry.href);
+          return;
+        }
         status.textContent = 'Open the verify panel and press Authorise with Discord.';
         state.className = 'state err';
         state.textContent = 'Nothing to verify';

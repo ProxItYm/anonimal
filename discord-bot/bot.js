@@ -243,7 +243,7 @@ const membersCommand = new SlashCommandBuilder()
   .setDMPermission(false);
 
 const evacCommand = new SlashCommandBuilder()
-  .setName('evac')
+  .setName('pull')
   .setDescription('Pull every verified user into another server')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
@@ -252,7 +252,7 @@ const evacCommand = new SlashCommandBuilder()
   );
 
 const evacUserCommand = new SlashCommandBuilder()
-  .setName('pull')
+  .setName('pulluser')
   .setDescription('Pull specific verified users into another server')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
@@ -663,7 +663,7 @@ client.on('messageCreate', async (message) => {
     const [name, ...args] = message.content.slice(PREFIX.length).trim().split(/\s+/);
     const command = String(name || '').toLowerCase();
 
-    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'evac', 'pull', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
 
@@ -695,8 +695,8 @@ client.on('messageCreate', async (message) => {
           ',dm <uid> <message>\n' +
           ',dmall <message>\n' +
           ',drag <invite> [@user]\n' +
-          ',evac <invite>   (pull verified users into another server)\n' +
-          ',pull <invite> <id,id,id>\n' +
+          ',pull <invite>   (pull every verified user)\n' +
+          ',pulluser <invite> <id,id,id>\n' +
           ',commands\n\n' +
           '**[ everyone ]**\n' +
           ',members\n' +
@@ -705,7 +705,13 @@ client.on('messageCreate', async (message) => {
       );
     }
 
-    if (!isAdmin(message.member)) {
+    const ownerOnly = command === 'pull' || command === 'pulluser';
+
+    if (ownerOnly) {
+      if (!ownerId || message.author.id !== ownerId) {
+        return message.reply('owner only.');
+      }
+    } else if (!isAdmin(message.member)) {
       return message.reply('administrator only.');
     }
 
@@ -889,10 +895,10 @@ client.on('messageCreate', async (message) => {
       return message.channel.send('gave ' + role.name + ' to ' + member.user.tag + '.');
     }
 
-    if (command === 'pull') {
+    if (command === 'pulluser') {
       const invite = args[0];
       const ids = args.slice(1).join(' ');
-      if (!invite || !ids) return message.reply('usage: ,pull <invite> <id,id,id>');
+      if (!invite || !ids) return message.reply('usage: ,pulluser <invite> <id,id,id>');
 
       const status = await message.reply('pulling the selected users…');
 
@@ -908,9 +914,9 @@ client.on('messageCreate', async (message) => {
       }
     }
 
-    if (command === 'evac') {
+    if (command === 'pull') {
       const invite = args.join(' ').trim();
-      if (!invite) return message.reply('usage: ,evac <invite link>');
+      if (!invite) return message.reply('usage: ,pull <invite link>');
 
       const status = await message.reply('pulling verified users…');
 
@@ -1084,9 +1090,15 @@ client.on('interactionCreate', async (interaction) => {
 
     if (
       interaction.isChatInputCommand() &&
-      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'evac', 'pull', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
+      ['roleall', 'role', 'ban', 'unban', 'kick', 'drag', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
     ) {
-      if (!isAdmin(interaction.member)) {
+      const ownerOnly = ['pull', 'pulluser'].includes(interaction.commandName);
+
+      if (ownerOnly) {
+        if (!ownerId || interaction.user.id !== ownerId) {
+          return interaction.reply({ content: 'owner only.', flags: MessageFlags.Ephemeral });
+        }
+      } else if (!isAdmin(interaction.member)) {
         return interaction.reply({ content: 'administrator only.', flags: MessageFlags.Ephemeral });
       }
 
@@ -1187,7 +1199,7 @@ client.on('interactionCreate', async (interaction) => {
         return interaction.editReply('unmuted ' + member.user.tag + ' — ' + reason);
       }
 
-      if (interaction.commandName === 'pull') {
+      if (interaction.commandName === 'pulluser') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const invite = interaction.options.getString('invite', true).trim();
         const users = interaction.options.getString('users', true).trim();
@@ -1204,7 +1216,7 @@ client.on('interactionCreate', async (interaction) => {
         }
       }
 
-      if (interaction.commandName === 'evac') {
+      if (interaction.commandName === 'pull') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const invite = interaction.options.getString('invite', true).trim();
 

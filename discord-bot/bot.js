@@ -1384,6 +1384,9 @@ client.on('messageCreate', async (message) => {
 
 client.on('interactionCreate', async (interaction) => {
   try {
+    if (interaction.isButton()) {
+      console.log('[bot] button ' + interaction.customId + ' from ' + interaction.user.tag);
+    }
     if (
       interaction.isChatInputCommand() &&
       interaction.guildId &&

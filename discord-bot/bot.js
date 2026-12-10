@@ -703,19 +703,73 @@ const sendWelcome = async (member, channelId) => {
   return true;
 };
 
-client.on('guildMemberAdd', async (member) => {
-  console.log('[bot] member join: guild=' + member.guild.id + ' home=' + HOME_GUILD_ID + ' user=' + member.user.tag);
+const WELCOME_STATE_FILE = path.join(__dirname, 'welcomed.json');
 
-  // Only greet people joining Legacy itself. Pulls into other servers used to
-  // fire this and post their names into Legacy's welcome channel.
-  if (member.guild.id !== HOME_GUILD_ID) return;
+const loadWelcomed = () => {
+  try {
+    return new Set(JSON.parse(fs.readFileSync(WELCOME_STATE_FILE, 'utf8')));
+  } catch {
+    return new Set();
+  }
+};
+
+const welcomed = loadWelcomed();
+
+const saveWelcomed = () => {
+  try {
+    fs.writeFileSync(WELCOME_STATE_FILE, JSON.stringify([...welcomed].slice(-5000)));
+  } catch { /* ignore */ }
+};
+
+const welcomeMember = async (member) => {
+  if (!member || !member.user || member.user.bot) return false;
+  if (welcomed.has(member.id)) return false;
+
+  welcomed.add(member.id);
+  saveWelcomed();
 
   try {
     const sent = await sendWelcome(member, WELCOME_CHANNEL_ID);
-    console.log('[bot] welcome ' + (sent ? 'sent' : 'skipped'));
+    console.log('[bot] welcome ' + (sent ? 'sent' : 'skipped') + ' for ' + member.user.tag);
+    return sent;
   } catch (error) {
-    console.error('[bot] welcome failed:', error.message);
+    console.error('[bot] welcome failed: ' + error.message);
+    return false;
   }
+};
+
+client.on('guildMemberAdd', async (member) => {
+  console.log('[bot] member join: guild=' + member.guild.id + ' home=' + HOME_GUILD_ID + ' user=' + member.user.tag);
+  if (member.guild.id !== HOME_GUILD_ID) return;
+  await welcomeMember(member);
+});
+
+// The gateway event is not reliable enough to be the only path — this sweep
+// catches anyone who slipped through, including joins during a restart.
+const WELCOME_SWEEP_MS = 60 * 1000;
+let lastSweep = Date.now() - 10 * 60 * 1000;
+
+const sweepWelcomes = async () => {
+  const guild = client.guilds.cache.get(HOME_GUILD_ID);
+  if (!guild) return;
+
+  try {
+    const members = await guild.members.fetch();
+    for (const member of members.values()) {
+      if (member.user.bot) continue;
+      if (!member.joinedTimestamp || member.joinedTimestamp <= lastSweep) continue;
+      await welcomeMember(member);
+    }
+  } catch (error) {
+    console.error('[bot] welcome sweep failed: ' + error.message);
+  }
+
+  lastSweep = Date.now();
+};
+
+client.on('clientReady', () => {
+  setInterval(sweepWelcomes, WELCOME_SWEEP_MS);
+  setTimeout(sweepWelcomes, 15000);
 });
 
 /* ---------- staff applications ---------- */

@@ -660,44 +660,53 @@ const WELCOME_BANNER =
   process.env.WELCOME_BANNER_URL ||
   'https://proxitym.github.io/anonimal/assets/banner.png';
 
+const sendWelcome = async (member, channelId) => {
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) {
+    console.log('[bot] welcome channel not reachable: ' + channelId);
+    return false;
+  }
+
+  const created = Math.floor(member.user.createdTimestamp / 1000);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x8b7dff)
+    .setTitle('Welcome to Legacy')
+    .setDescription(
+      'Hey <@' + member.id + '>, welcome in.\n\n' +
+      'You are member **#' + member.guild.memberCount + '**.',
+    )
+    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+    .setImage(WELCOME_BANNER)
+    .addFields(
+      {
+        name: 'Start here',
+        value: 'Grab a release from [the site](https://proxitym.github.io/anonimal/), read the rules, then say hi.',
+      },
+      { name: 'Account age', value: '<t:' + created + ':R>', inline: true },
+    )
+    .setFooter({ text: member.user.tag })
+    .setTimestamp();
+
+  await channel.send({
+    content: '<@' + member.id + '>',
+    embeds: [embed],
+    allowedMentions: { users: [member.id] },
+  });
+
+  return true;
+};
+
 client.on('guildMemberAdd', async (member) => {
+  console.log('[bot] member join: guild=' + member.guild.id + ' home=' + HOME_GUILD_ID + ' user=' + member.user.tag);
+
   // Only greet people joining Legacy itself. Pulls into other servers used to
   // fire this and post their names into Legacy's welcome channel.
   if (member.guild.id !== HOME_GUILD_ID) return;
 
   try {
-    const channel = await client.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
-    if (!channel || !channel.isTextBased()) {
-      console.log('[bot] welcome channel not reachable');
-      return;
-    }
-
-    const created = Math.floor(member.user.createdTimestamp / 1000);
-
-    const embed = new EmbedBuilder()
-      .setColor(0x8b7dff)
-      .setTitle('Welcome to Legacy')
-      .setDescription(
-        'Hey <@' + member.id + '>, welcome in.\n\n' +
-        'You are member **#' + member.guild.memberCount + '**.',
-      )
-      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-      .setImage(WELCOME_BANNER)
-      .addFields(
-        {
-          name: 'Start here',
-          value: 'Grab a release from [the site](https://proxitym.github.io/anonimal/), read the rules, then say hi.',
-        },
-        { name: 'Account age', value: '<t:' + created + ':R>', inline: true },
-      )
-      .setFooter({ text: member.user.tag })
-      .setTimestamp();
-
-    await channel.send({
-      content: '<@' + member.id + '>',
-      embeds: [embed],
-      allowedMentions: { users: [member.id] },
-    });
+    const sent = await sendWelcome(member, WELCOME_CHANNEL_ID);
+    console.log('[bot] welcome ' + (sent ? 'sent' : 'skipped'));
   } catch (error) {
     console.error('[bot] welcome failed:', error.message);
   }
@@ -995,7 +1004,7 @@ client.on('messageCreate', async (message) => {
       return message.reply('commands only work in Legacy.');
     }
 
-    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'dmrole', 'mute', 'unmute', 'commands'];
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'dmrole', 'mute', 'unmute', 'testwelcome', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
 
@@ -1269,6 +1278,15 @@ client.on('messageCreate', async (message) => {
         );
       } catch (error) {
         return status.edit('pull failed: ' + (error.message || 'unknown error'));
+      }
+    }
+
+    if (command === 'testwelcome') {
+      try {
+        const sent = await sendWelcome(message.member, WELCOME_CHANNEL_ID);
+        return message.reply(sent ? 'welcome embed posted.' : 'welcome channel unreachable.');
+      } catch (error) {
+        return message.reply('welcome failed: ' + error.message);
       }
     }
 

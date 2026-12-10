@@ -296,6 +296,11 @@ const evacUserCommand = new SlashCommandBuilder()
       .setRequired(true),
   );
 
+const applyCommand = new SlashCommandBuilder()
+  .setName('apply')
+  .setDescription('Apply for Legacy staff — happens in your DMs')
+  .setDMPermission(true);
+
 const verifyPanelCommand = new SlashCommandBuilder()
   .setName('verifypanel')
   .setDescription('Post the verification panel in this channel')
@@ -422,6 +427,7 @@ const commandBody = () => [
   banCommand.toJSON(),
   unbanCommand.toJSON(),
   verifyPanelCommand.toJSON(),
+  applyCommand.toJSON(),
   evacCommand.toJSON(),
   evacUserCommand.toJSON(),
   kickCommand.toJSON(),
@@ -857,6 +863,67 @@ const decideApplication = async (interaction, userId, decision, reason) => {
   }
 
   return interaction.reply({ content: 'Application ' + label + '.', flags: MessageFlags.Ephemeral });
+};
+
+const applyPrompt = (app) =>
+  app.step === -1
+    ? 'Reply **yes** to continue.'
+    : '**' + (app.step + 1) + '.** ' + APPLY_QUESTIONS[app.step];
+
+const openApplicationDm = async (user, member) => {
+  const dm = await user.createDM().catch(() => null);
+  if (!dm) {
+    return { ok: false, message: 'I cannot DM you — enable direct messages from server members.' };
+  }
+
+  const existing = applications.get(user.id);
+  if (existing && existing.status === 'open' && Date.now() - (existing.startedAt || 0) < 10 * 60 * 1000) {
+    existing.dmChannelId = dm.id;
+    dmSessions.set(dm.id, user.id);
+    saveApplications();
+    await dm.send('Continuing your application.\n\n' + applyPrompt(existing)).catch(() => {});
+    return { ok: true, message: 'Check your DMs — continuing where you left off.' };
+  }
+
+  const joined = member && member.joinedTimestamp ? member.joinedTimestamp : 0;
+  if (joined) {
+    const hours = Math.max(0, Math.floor((Date.now() - joined) / 3600000));
+    if (hours < 24) {
+      return {
+        ok: false,
+        message: 'You must have been in Legacy for at least 24 hours. You are at ' + hours + 'h.',
+      };
+    }
+  }
+
+  applications.set(user.id, {
+    userId: user.id,
+    step: -1,
+    answers: [],
+    startedAt: Date.now(),
+    status: 'open',
+    dmChannelId: dm.id,
+  });
+  dmSessions.set(dm.id, user.id);
+  saveApplications();
+
+  const delivered = await dm
+    .send(
+      '**Legacy staff application**\n\n' +
+        'Before we start, you must be **13 or older** and able to **invite 5 people every 4 days**.\n\n' +
+        'Reply **yes** to continue.',
+    )
+    .then(() => true)
+    .catch(() => false);
+
+  if (!delivered) {
+    applications.delete(user.id);
+    dmSessions.delete(dm.id);
+    saveApplications();
+    return { ok: false, message: 'Discord blocked the DM — allow direct messages from server members.' };
+  }
+
+  return { ok: true, message: 'Check your DMs — the application starts there.' };
 };
 
 client.on('messageCreate', async (message) => {
@@ -1839,46 +1906,18 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton() && interaction.customId === 'apply:start') {
+      console.log('[bot] apply start from ' + interaction.user.tag + ' (' + interaction.user.id + ')');
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+      const result = await openApplicationDm(interaction.user, interaction.member);
+      console.log('[bot] apply start result: ' + result.message);
+      return interaction.editReply(result.message).catch(() => {});
+    }
+
+    if (interaction.isChatInputCommand() && interaction.commandName === 'apply') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-      const member = interaction.member;
-      const joined = member && member.joinedTimestamp ? member.joinedTimestamp : 0;
-      const hours = Math.max(0, Math.floor((Date.now() - joined) / 3600000));
-
-      if (hours < 24) {
-        return interaction.editReply('You must have been in Legacy for at least 24 hours. You are at ' + hours + 'h.');
-      }
-
-      const existing = applications.get(interaction.user.id);
-      if (existing && existing.status === 'open') {
-        return interaction.editReply('You already have an application in progress — check your DMs.');
-      }
-
-      const dm = await interaction.user.createDM().catch(() => null);
-      if (!dm) {
-        return interaction.editReply('I cannot DM you — enable direct messages from server members.');
-      }
-
-      applications.set(interaction.user.id, {
-        userId: interaction.user.id,
-        step: -1,
-        answers: [],
-        startedAt: Date.now(),
-        status: 'open',
-        dmChannelId: dm.id,
-      });
-      dmSessions.set(dm.id, interaction.user.id);
-      saveApplications();
-
-      await dm
-        .send(
-          '**Legacy staff application**\n\n' +
-          'Before we start, you must be **13 or older** and able to **invite 5 people every 4 days**.\n\n' +
-          'Reply **yes** to continue.',
-        )
-        .catch(() => {});
-
-      return interaction.editReply('Check your DMs — the application starts there.');
+      const result = await openApplicationDm(interaction.user, interaction.member);
+      console.log('[bot] apply command result: ' + result.message);
+      return interaction.editReply(result.message);
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('apply:')) {

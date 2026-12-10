@@ -341,6 +341,18 @@ const muteCommand = new SlashCommandBuilder()
     option.setName('reason').setDescription('Reason').setRequired(false),
   );
 
+const dmroleCommand = new SlashCommandBuilder()
+  .setName('dmrole')
+  .setDescription('DM everyone who has a role')
+  .setDMPermission(false)
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
+  .addRoleOption((option) =>
+    option.setName('role').setDescription('Role to message').setRequired(true),
+  )
+  .addStringOption((option) =>
+    option.setName('message').setDescription('Message to send').setRequired(true),
+  );
+
 const dmallCommand = new SlashCommandBuilder()
   .setName('dmall')
   .setDescription('DM every member in the server')
@@ -415,6 +427,7 @@ const commandBody = () => [
   kickCommand.toJSON(),
   dmCommand.toJSON(),
   dmallCommand.toJSON(),
+  dmroleCommand.toJSON(),
   muteCommand.toJSON(),
   unmuteCommand.toJSON(),
 ];
@@ -715,7 +728,7 @@ client.on('messageCreate', async (message) => {
       return message.reply('commands only work in Legacy.');
     }
 
-    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute', 'commands'];
+    const adminCommands = ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'dmrole', 'mute', 'unmute', 'commands'];
     const publicCommands = ['kiss', 'members'];
     if (!adminCommands.includes(command) && !publicCommands.includes(command)) return;
 
@@ -746,6 +759,7 @@ client.on('messageCreate', async (message) => {
           ',unmute <@user | id> [reason]\n' +
           ',dm <uid> <message>\n' +
           ',dmall <message>\n' +
+          ',dmrole <role> <message>\n' +
 
           ',pull   (pull every verified user into this server)\n' +
           ',pulluser <id,id,id>\n' +
@@ -985,6 +999,44 @@ client.on('messageCreate', async (message) => {
       }
     }
 
+    if (command === 'dmrole') {
+      const role = await resolveRole(message.guild, args[0]);
+      const text = args.slice(1).join(' ').trim();
+
+      if (!role || !text) return message.reply('usage: ,dmrole <role | id> <message>');
+      if (text.length > 1900) return message.reply('message too long (1900 max).');
+
+      const status = await message.reply('starting — fetching members…');
+      const members = await fetchMembersSafe(message.guild);
+      const targets = [...members.values()].filter(
+        (m) => !m.user.bot && m.roles.cache.has(role.id),
+      );
+
+      let sent = 0;
+      let failed = 0;
+      let handled = 0;
+
+      for (const member of targets) {
+        try {
+          await member.send(text);
+          sent += 1;
+        } catch {
+          failed += 1;
+        }
+        handled += 1;
+        if (handled % 20 === 0) {
+          status
+            .edit('sending… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
+            .catch(() => {});
+        }
+      }
+
+      return status.edit(
+        'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length +
+          ' with ' + role.name + '.',
+      );
+    }
+
     if (command === 'dmall') {
       const text = args.join(' ').trim();
       if (!text) return message.reply('usage: ,dmall <message>');
@@ -1102,7 +1154,7 @@ client.on('interactionCreate', async (interaction) => {
 
     if (
       interaction.isChatInputCommand() &&
-      ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'mute', 'unmute'].includes(interaction.commandName)
+      ['roleall', 'role', 'ban', 'unban', 'kick', 'pull', 'pulluser', 'dm', 'dmall', 'dmrole', 'mute', 'unmute'].includes(interaction.commandName)
     ) {
       const ownerOnly = ['pull', 'pulluser'].includes(interaction.commandName);
 
@@ -1295,6 +1347,43 @@ client.on('interactionCreate', async (interaction) => {
         }
 
         return interaction.editReply('kicked ' + member.user.tag + ' — ' + reason);
+      }
+
+      if (interaction.commandName === 'dmrole') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const role = interaction.options.getRole('role', true);
+        const text = interaction.options.getString('message', true).trim();
+
+        if (!text) return interaction.editReply('message required.');
+
+        const members = await fetchMembersSafe(interaction.guild);
+        const targets = [...members.values()].filter(
+          (m) => !m.user.bot && m.roles.cache.has(role.id),
+        );
+
+        let sent = 0;
+        let failed = 0;
+        let handled = 0;
+
+        for (const member of targets) {
+          try {
+            await member.send(text.slice(0, 1900));
+            sent += 1;
+          } catch {
+            failed += 1;
+          }
+          handled += 1;
+          if (handled % 20 === 0) {
+            interaction
+              .editReply('sending… ' + handled + '/' + targets.length + ' — ' + sent + ' sent, ' + failed + ' failed')
+              .catch(() => {});
+          }
+        }
+
+        return interaction.editReply(
+          'done — ' + sent + ' sent, ' + failed + ' failed (closed DMs) of ' + targets.length +
+            ' with ' + role.name + '.',
+        );
       }
 
       if (interaction.commandName === 'dmall') {

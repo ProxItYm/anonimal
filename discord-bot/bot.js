@@ -15,6 +15,7 @@ const {
   StringSelectMenuBuilder,
   ChannelType,
   MessageFlags,
+  Partials,
   version: discordVersion,
 } = require('discord.js');
 require('dotenv').config();
@@ -413,8 +414,13 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
-    ...(PREFIX_COMMANDS ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
+    // DirectMessages is separate from GuildMessages — without it the bot never
+    // sees the DM answers in the staff application flow.
+    GatewayIntentBits.DirectMessages,
+    ...(PREFIX_COMMANDS ? [GatewayIntentBits.GuildMessages] : []),
+    GatewayIntentBits.MessageContent,
   ],
+  partials: [Partials.Channel, Partials.Message],
 });
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
@@ -937,7 +943,16 @@ const openApplicationDm = async (user, member) => {
 client.on('messageCreate', async (message) => {
   if (message.guild || message.author.bot) return;
 
-  const userId = dmSessions.get(message.channel.id);
+  let userId = dmSessions.get(message.channel.id);
+  if (!userId) {
+    for (const [id, app] of applications) {
+      if (app.status === 'open' && app.dmChannelId === message.channel.id) {
+        userId = id;
+        dmSessions.set(message.channel.id, id);
+        break;
+      }
+    }
+  }
   if (!userId) return;
 
   const app = applications.get(userId);

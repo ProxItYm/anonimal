@@ -637,6 +637,14 @@ const applyRoleToAll = async (guild, role, onProgress) => {
   return { ok: true, added, failed, total, lastError };
 };
 
+// An admin can only hand out roles below their own highest role; the server
+// owner is exempt because they already sit at the top.
+const canAssignRole = (member, role) => {
+  if (!member || !role || !member.roles || !member.roles.highest) return false;
+  if (member.id === member.guild.ownerId) return true;
+  return member.roles.highest.position > role.position;
+};
+
 const isAdmin = (member) =>
   Boolean(member && member.permissions && member.permissions.has(PermissionsBitField.Flags.Administrator));
 
@@ -784,6 +792,9 @@ client.on('messageCreate', async (message) => {
     if (command === 'roleall') {
       const role = await resolveRole(message.guild, args.join(' '));
       if (!role) return message.reply('usage: ,roleall <@role | role id | role name>');
+      if (!canAssignRole(message.member, role)) {
+        return message.reply('you cannot hand out a role above your own.');
+      }
 
       const status = await message.reply('starting — ' + role.name + '…');
       let lastUpdate = 0;
@@ -943,6 +954,9 @@ client.on('messageCreate', async (message) => {
 
       const role = await resolveRole(message.guild, roleInput);
       if (!role) return message.reply('could not find that role.');
+      if (!canAssignRole(message.member, role)) {
+        return message.reply('you cannot hand out a role above your own.');
+      }
 
       if (!message.guild.members.me.permissions.has(PermissionsBitField.Flags.ManageRoles)) {
         return message.reply('i do not have Manage Roles.');
@@ -1171,6 +1185,9 @@ client.on('interactionCreate', async (interaction) => {
         const target = interaction.options.getUser('user', true);
         const role = interaction.options.getRole('role', true);
 
+        if (!canAssignRole(interaction.member, role)) {
+          return interaction.editReply('you cannot hand out a role above your own.');
+        }
         if (role.managed) return interaction.editReply('that role is managed by an integration.');
         if (role.position >= interaction.guild.members.me.roles.highest.position) {
           return interaction.editReply('that role is above my highest role — move mine up.');
@@ -1191,6 +1208,10 @@ client.on('interactionCreate', async (interaction) => {
       if (interaction.commandName === 'roleall') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const role = interaction.options.getRole('role');
+
+        if (!canAssignRole(interaction.member, role)) {
+          return interaction.editReply('you cannot hand out a role above your own.');
+        }
 
         let lastUpdate = 0;
         const result = await applyRoleToAll(interaction.guild, role, (handled, total) => {

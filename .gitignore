@@ -5,6 +5,7 @@ node_modules/
 config.json
 keys.json
 verifications.json
+discord-bot/applications.json
 discord-bot/.env
 discord-bot/panel-messages.json
 security.log

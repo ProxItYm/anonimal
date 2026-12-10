@@ -713,8 +713,34 @@ const APPLY_QUESTIONS = [
   'Any last questions?',
 ];
 
-const applications = new Map();
+const APPLY_STATE_FILE = path.join(__dirname, 'applications.json');
+
+const loadApplications = () => {
+  try {
+    const raw = JSON.parse(fs.readFileSync(APPLY_STATE_FILE, 'utf8'));
+    const map = new Map();
+    Object.entries(raw || {}).forEach(([id, app]) => map.set(id, app));
+    return map;
+  } catch {
+    return new Map();
+  }
+};
+
+const applications = loadApplications();
 const dmSessions = new Map();
+
+const saveApplications = () => {
+  try {
+    const out = {};
+    applications.forEach((app, id) => { out[id] = app; });
+    fs.writeFileSync(APPLY_STATE_FILE, JSON.stringify(out, null, 2));
+  } catch { /* ignore */ }
+};
+
+// Rebuild DM routing after a restart so open applications keep working.
+applications.forEach((app, id) => {
+  if (app.status === 'open' && app.dmChannelId) dmSessions.set(app.dmChannelId, id);
+});
 
 const inviteCountOf = async (guild, userId) => {
   try {
@@ -789,6 +815,7 @@ const submitApplication = async (clientRef, userId) => {
   if (dm) dm.send('Application submitted. Staff will review it and DM you the outcome.').catch(() => {});
 
   dmSessions.delete(app.dmChannelId);
+  saveApplications();
 };
 
 const decideApplication = async (interaction, userId, decision, reason) => {
@@ -800,6 +827,7 @@ const decideApplication = async (interaction, userId, decision, reason) => {
   const accepted = decision === 'accept';
   const label = accepted ? 'accepted' : 'rejected';
   app.status = decision;
+  saveApplications();
 
   const guild = interaction.guild;
   const member = guild ? await guild.members.fetch(userId).catch(() => null) : null;
@@ -848,11 +876,13 @@ client.on('messageCreate', async (message) => {
       return message.reply('You must be 13 or older and able to invite 5 people every 4 days. Reply **yes** to continue.').catch(() => {});
     }
     app.step = 0;
+    saveApplications();
     return message.reply('**1.** ' + APPLY_QUESTIONS[0]).catch(() => {});
   }
 
   app.answers.push(text.slice(0, 1000));
   app.step += 1;
+  saveApplications();
 
   if (app.step < APPLY_QUESTIONS.length) {
     return message.reply('**' + (app.step + 1) + '.** ' + APPLY_QUESTIONS[app.step]).catch(() => {});
@@ -1838,6 +1868,7 @@ client.on('interactionCreate', async (interaction) => {
         dmChannelId: dm.id,
       });
       dmSessions.set(dm.id, interaction.user.id);
+      saveApplications();
 
       await dm
         .send(

@@ -1809,25 +1809,24 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isButton() && interaction.customId === 'apply:start') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
       const member = interaction.member;
       const joined = member && member.joinedTimestamp ? member.joinedTimestamp : 0;
       const hours = Math.max(0, Math.floor((Date.now() - joined) / 3600000));
 
       if (hours < 24) {
-        return interaction.reply({
-          content: 'You must have been in Legacy for at least 24 hours. You are at ' + hours + 'h.',
-          flags: MessageFlags.Ephemeral,
-        });
+        return interaction.editReply('You must have been in Legacy for at least 24 hours. You are at ' + hours + 'h.');
       }
 
       const existing = applications.get(interaction.user.id);
       if (existing && existing.status === 'open') {
-        return interaction.reply({ content: 'You already have an application in progress — check your DMs.', flags: MessageFlags.Ephemeral });
+        return interaction.editReply('You already have an application in progress — check your DMs.');
       }
 
       const dm = await interaction.user.createDM().catch(() => null);
       if (!dm) {
-        return interaction.reply({ content: 'I cannot DM you — enable direct messages from server members.', flags: MessageFlags.Ephemeral });
+        return interaction.editReply('I cannot DM you — enable direct messages from server members.');
       }
 
       applications.set(interaction.user.id, {
@@ -1848,7 +1847,7 @@ client.on('interactionCreate', async (interaction) => {
         )
         .catch(() => {});
 
-      return interaction.reply({ content: 'Check your DMs — the application starts there.', flags: MessageFlags.Ephemeral });
+      return interaction.editReply('Check your DMs — the application starts there.');
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('apply:')) {

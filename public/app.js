@@ -3,13 +3,9 @@ const $ = (id) => document.getElementById(id);
 const gate = $('gate');
 if (gate && localStorage.getItem('legacy_verified') !== '1') {
   gate.hidden = false;
+  // Keep the page rendered behind the gate so the motion is visible to
+  // visitors who have not verified yet.
   document.documentElement.classList.add('gated');
-  const main = document.querySelector('main');
-  const foot = document.querySelector('.foot');
-  const head = document.querySelector('.site-head');
-  if (main) main.style.display = 'none';
-  if (foot) foot.style.display = 'none';
-  if (head) head.style.display = 'none';
 
   const button = $('gate-btn');
   const clientId = window.ANONIMAL_CLIENT_ID || '';

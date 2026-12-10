@@ -721,6 +721,18 @@ client.on('guildMemberAdd', async (member) => {
 /* ---------- staff applications ---------- */
 
 const APPLY_CHANNEL_ID = process.env.APPLY_CHANNEL_ID || '1580668090402865233';
+const JUNIOR_SUPPORT_ROLE_ID = process.env.JUNIOR_SUPPORT_ROLE_ID || '1580675589659041965';
+const SUPPORT_STAFF_ROLE_ID = process.env.SUPPORT_STAFF_ROLE_ID || '1579220417615372439';
+const TICKET_STAFF_ROLE_IDS = [SUPPORT_STAFF_ROLE_ID, JUNIOR_SUPPORT_ROLE_ID];
+
+const ticketStaffOverwrites = () =>
+  TICKET_STAFF_ROLE_IDS.map((id) => ({
+    id,
+    allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'AttachFiles'],
+  }));
+
+const hasTicketStaffRole = (member) =>
+  !!member && TICKET_STAFF_ROLE_IDS.some((id) => member.roles.cache.has(id));
 const REVIEW_CHANNEL_ID = process.env.REVIEW_CHANNEL_ID || '1580667804816900106';
 
 const APPLY_QUESTIONS = [
@@ -869,6 +881,12 @@ const decideApplication = async (interaction, userId, decision, reason) => {
         await message.edit({ embeds: [embed], components: applicationButtons(userId, true) }).catch(() => {});
       }
     }
+  }
+
+  if (accepted && member) {
+    await member.roles
+      .add(JUNIOR_SUPPORT_ROLE_ID, 'staff application accepted by ' + interaction.user.tag)
+      .catch((error) => console.error('[bot] junior support role failed:', error.message));
   }
 
   const dm = await client.users.createDM(userId).catch(() => null);
@@ -1846,6 +1864,7 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId === 'ticket:close') {
       const canClose =
         (ownerId && interaction.user.id === ownerId) ||
+        hasTicketStaffRole(interaction.member) ||
         (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.ManageChannels)) ||
         (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.Administrator));
 
@@ -1899,6 +1918,7 @@ client.on('interactionCreate', async (interaction) => {
               id: client.user.id,
               allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'],
             },
+            ...ticketStaffOverwrites(),
             ...(ownerId
               ? [{
                   id: ownerId,
@@ -2011,6 +2031,7 @@ client.on('interactionCreate', async (interaction) => {
               { id: guild.roles.everyone.id, deny: ['ViewChannel'] },
               { id: user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'] },
               { id: client.user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'] },
+              ...ticketStaffOverwrites(),
               ...(ownerId ? [{ id: ownerId, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'] }] : []),
             ],
           })

@@ -711,7 +711,7 @@ html.gated { overflow: hidden; }
 
 /* ---------- responsive ---------- */
 
-@media (max-width: 1180px) {
+@media (max-width: 900px) {
   .rail { display: none; }
   .site-head, main, .foot { margin-left: 0; }
   .toast { left: 50%; }

@@ -698,6 +698,169 @@ client.on('guildMemberAdd', async (member) => {
   }
 });
 
+/* ---------- staff applications ---------- */
+
+const APPLY_CHANNEL_ID = process.env.APPLY_CHANNEL_ID || '1580668090402865233';
+const REVIEW_CHANNEL_ID = process.env.REVIEW_CHANNEL_ID || '1580667804816900106';
+
+const APPLY_QUESTIONS = [
+  'Do you have any past experience of being a support staff?',
+  'Do you understand that if you do not invite 5 people every 4 days you will get striked and if repeated demoted?',
+  'Do you have any experience with coding?',
+  'How active are you on a scale 1/10?',
+  'How much time will you spend on the server every week?',
+  'Do you understand if you are not seen active without approval for 5 days it will lead to a demotion?',
+  'Any last questions?',
+];
+
+const applications = new Map();
+const dmSessions = new Map();
+
+const inviteCountOf = async (guild, userId) => {
+  try {
+    const invites = await guild.invites.fetch();
+    let total = 0;
+    invites.forEach((invite) => {
+      if (invite.inviter && invite.inviter.id === userId) total += invite.uses || 0;
+    });
+    return total;
+  } catch {
+    return null;
+  }
+};
+
+const applicationEmbed = (app, member) => {
+  const embed = new EmbedBuilder()
+    .setColor(0x000000)
+    .setTitle('Staff Application')
+    .setDescription('<@' + app.userId + '> — ' + app.userId)
+    .addFields(
+      { name: 'Joined server', value: '<t:' + Math.floor((member.joinedTimestamp || Date.now()) / 1000) + ':R>', inline: true },
+      { name: 'Account created', value: '<t:' + Math.floor(member.user.createdTimestamp / 1000) + ':R>', inline: true },
+      { name: 'Invites tracked', value: app.invites === null ? 'unknown' : String(app.invites), inline: true },
+    );
+
+  APPLY_QUESTIONS.forEach((question, index) => {
+    const answer = (app.answers[index] || '—').slice(0, 1000);
+    embed.addFields({ name: (index + 1) + '. ' + question, value: answer });
+  });
+
+  embed.setFooter({ text: 'Legacy staff applications • pending review' }).setTimestamp();
+
+  return embed;
+};
+
+const applicationButtons = (userId, disabled) => [
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('apply:accept:' + userId).setLabel('Accept').setStyle(ButtonStyle.Success).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('apply:reject:' + userId).setLabel('Reject').setStyle(ButtonStyle.Danger).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('apply:accept-reason:' + userId).setLabel('Accept with reason').setStyle(ButtonStyle.Secondary).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('apply:reject-reason:' + userId).setLabel('Reject with reason').setStyle(ButtonStyle.Secondary).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('apply:ticket:' + userId).setLabel('Open ticket').setStyle(ButtonStyle.Primary).setDisabled(disabled),
+  ),
+];
+
+const submitApplication = async (clientRef, userId) => {
+  const app = applications.get(userId);
+  if (!app) return;
+
+  const guild = clientRef.guilds.cache.get(HOME_GUILD_ID) || clientRef.guilds.cache.first();
+  if (!guild) return;
+
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return;
+
+  app.invites = await inviteCountOf(guild, userId);
+  app.status = 'pending';
+
+  const channel = await clientRef.channels.fetch(REVIEW_CHANNEL_ID).catch(() => null);
+  if (!channel) return;
+
+  const message = await channel
+    .send({ embeds: [applicationEmbed(app, member)], components: applicationButtons(userId, false) })
+    .catch(() => null);
+
+  if (message) {
+    app.channelId = channel.id;
+    app.messageId = message.id;
+  }
+
+  const dm = await clientRef.users.createDM(userId).catch(() => null);
+  if (dm) dm.send('Application submitted. Staff will review it and DM you the outcome.').catch(() => {});
+
+  dmSessions.delete(app.dmChannelId);
+};
+
+const decideApplication = async (interaction, userId, decision, reason) => {
+  const app = applications.get(userId);
+  if (!app) {
+    return interaction.reply({ content: 'No application found for that user.', flags: MessageFlags.Ephemeral });
+  }
+
+  const accepted = decision === 'accept';
+  const label = accepted ? 'accepted' : 'rejected';
+  app.status = decision;
+
+  const guild = interaction.guild;
+  const member = guild ? await guild.members.fetch(userId).catch(() => null) : null;
+
+  if (app.channelId && app.messageId) {
+    const channel = await client.channels.fetch(app.channelId).catch(() => null);
+    if (channel) {
+      const message = await channel.messages.fetch(app.messageId).catch(() => null);
+      if (message) {
+        const embed = applicationEmbed(app, member || {
+          joinedTimestamp: Date.now(),
+          user: { createdTimestamp: Date.now(), id: userId },
+        });
+        embed.setColor(accepted ? 0xffffff : 0x111111);
+        embed.addFields({
+          name: 'Decision',
+          value: (accepted ? 'Accepted' : 'Rejected') + ' by ' + interaction.user.tag + (reason ? ' — ' + reason : ''),
+        });
+        await message.edit({ embeds: [embed], components: applicationButtons(userId, true) }).catch(() => {});
+      }
+    }
+  }
+
+  const dm = await client.users.createDM(userId).catch(() => null);
+  if (dm) {
+    dm.send('Your staff application was **' + label + '**.' + (reason ? '\nReason: ' + reason : '')).catch(() => {});
+  }
+
+  return interaction.reply({ content: 'Application ' + label + '.', flags: MessageFlags.Ephemeral });
+};
+
+client.on('messageCreate', async (message) => {
+  if (message.guild || message.author.bot) return;
+
+  const userId = dmSessions.get(message.channel.id);
+  if (!userId) return;
+
+  const app = applications.get(userId);
+  if (!app || app.status !== 'open') return;
+
+  const text = String(message.content || '').trim();
+  if (!text) return message.reply('Please type an answer.').catch(() => {});
+
+  if (app.step === -1) {
+    if (!/^y(es)?$/i.test(text)) {
+      return message.reply('You must be 13 or older and able to invite 5 people every 4 days. Reply **yes** to continue.').catch(() => {});
+    }
+    app.step = 0;
+    return message.reply('**1.** ' + APPLY_QUESTIONS[0]).catch(() => {});
+  }
+
+  app.answers.push(text.slice(0, 1000));
+  app.step += 1;
+
+  if (app.step < APPLY_QUESTIONS.length) {
+    return message.reply('**' + (app.step + 1) + '.** ' + APPLY_QUESTIONS[app.step]).catch(() => {});
+  }
+
+  return submitApplication(client, userId);
+});
+
 /* ---------- anti-invite filter ---------- */
 
 const ANTI_INVITE = String(process.env.ANTI_INVITE || 'true').toLowerCase() !== 'false';
@@ -1643,6 +1806,138 @@ client.on('interactionCreate', async (interaction) => {
         .catch(() => {});
 
       return interaction.editReply('ticket opened: <#' + channel.id + '>');
+    }
+
+    if (interaction.isButton() && interaction.customId === 'apply:start') {
+      const member = interaction.member;
+      const joined = member && member.joinedTimestamp ? member.joinedTimestamp : 0;
+      const hours = Math.max(0, Math.floor((Date.now() - joined) / 3600000));
+
+      if (hours < 24) {
+        return interaction.reply({
+          content: 'You must have been in Legacy for at least 24 hours. You are at ' + hours + 'h.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+
+      const existing = applications.get(interaction.user.id);
+      if (existing && existing.status === 'open') {
+        return interaction.reply({ content: 'You already have an application in progress — check your DMs.', flags: MessageFlags.Ephemeral });
+      }
+
+      const dm = await interaction.user.createDM().catch(() => null);
+      if (!dm) {
+        return interaction.reply({ content: 'I cannot DM you — enable direct messages from server members.', flags: MessageFlags.Ephemeral });
+      }
+
+      applications.set(interaction.user.id, {
+        userId: interaction.user.id,
+        step: -1,
+        answers: [],
+        startedAt: Date.now(),
+        status: 'open',
+        dmChannelId: dm.id,
+      });
+      dmSessions.set(dm.id, interaction.user.id);
+
+      await dm
+        .send(
+          '**Legacy staff application**\n\n' +
+          'Before we start, you must be **13 or older** and able to **invite 5 people every 4 days**.\n\n' +
+          'Reply **yes** to continue.',
+        )
+        .catch(() => {});
+
+      return interaction.reply({ content: 'Check your DMs — the application starts there.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('apply:')) {
+      const parts = interaction.customId.split(':');
+      const action = parts[1];
+      const userId = parts[2];
+
+      const allowed =
+        (ownerId && interaction.user.id === ownerId) ||
+        (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.ManageChannels)) ||
+        (interaction.member && interaction.member.permissions.has(PermissionsBitField.Flags.Administrator));
+
+      if (!allowed) {
+        return interaction.reply({ content: 'Staff only.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (action === 'accept' || action === 'reject') {
+        return decideApplication(interaction, userId, action);
+      }
+
+      if (action === 'accept-reason' || action === 'reject-reason') {
+        const decision = action === 'accept-reason' ? 'accept' : 'reject';
+        const modal = new ModalBuilder()
+          .setCustomId('applymodal:' + decision + ':' + userId)
+          .setTitle(decision === 'accept' ? 'Accept with reason' : 'Reject with reason');
+
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder()
+              .setCustomId('reason')
+              .setLabel('Reason')
+              .setStyle(TextInputStyle.Paragraph)
+              .setRequired(true)
+              .setMaxLength(500),
+          ),
+        );
+
+        return interaction.showModal(modal);
+      }
+
+      if (action === 'ticket') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const guild = interaction.guild;
+        const member = await guild.members.fetch(userId).catch(() => null);
+        const user = member ? member.user : await client.users.fetch(userId).catch(() => null);
+
+        if (!user) return interaction.editReply('Could not find that applicant.');
+
+        const channel = await guild.channels
+          .create({
+            name: 'app-' + String(user.username).slice(0, 20),
+            type: ChannelType.GuildText,
+            parent: interaction.channel.parentId || null,
+            topic: 'Staff application ticket — ' + user.tag,
+            permissionOverwrites: [
+              { id: guild.roles.everyone.id, deny: ['ViewChannel'] },
+              { id: user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'] },
+              { id: client.user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'] },
+              ...(ownerId ? [{ id: ownerId, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageChannels'] }] : []),
+            ],
+          })
+          .catch(() => null);
+
+        if (!channel) return interaction.editReply('Could not create a ticket channel.');
+
+        await channel
+          .send({
+            content: '<@' + user.id + '>',
+            embeds: [
+              new EmbedBuilder()
+                .setColor(0x000000)
+                .setTitle('Application ticket')
+                .setDescription('Staff opened a ticket about your staff application. Talk to them here.')
+                .setFooter({ text: 'Opened by ' + interaction.user.tag })
+                .setTimestamp(),
+            ],
+          })
+          .catch(() => {});
+
+        return interaction.editReply('Ticket opened: <#' + channel.id + '>');
+      }
+
+      return;
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('applymodal:')) {
+      const parts = interaction.customId.split(':');
+      const reason = interaction.fields.getTextInputValue('reason');
+      return decideApplication(interaction, parts[2], parts[1], reason);
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('staff:')) {

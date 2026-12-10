@@ -427,7 +427,6 @@ const commandBody = () => [
   banCommand.toJSON(),
   unbanCommand.toJSON(),
   verifyPanelCommand.toJSON(),
-  applyCommand.toJSON(),
   evacCommand.toJSON(),
   evacUserCommand.toJSON(),
   kickCommand.toJSON(),

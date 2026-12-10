@@ -635,6 +635,10 @@ const WELCOME_BANNER =
   'https://proxitym.github.io/anonimal/assets/banner.png';
 
 client.on('guildMemberAdd', async (member) => {
+  // Only greet people joining Legacy itself. Pulls into other servers used to
+  // fire this and post their names into Legacy's welcome channel.
+  if (member.guild.id !== HOME_GUILD_ID) return;
+
   try {
     const channel = await client.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
     if (!channel || !channel.isTextBased()) {

@@ -37,6 +37,24 @@ const toastText = $('toast-text');
 let releases = [];
 let toastTimer = null;
 
+const revealObserver = 'IntersectionObserver' in window
+  ? new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 })
+  : null;
+
+const revealCards = () => {
+  document.querySelectorAll('.card:not(.in)').forEach((card) => {
+    if (revealObserver) revealObserver.observe(card);
+    else card.classList.add('in');
+  });
+};
+
 const fmtBytes = (n) => {
   if (!Number.isFinite(n) || n <= 0) return '0 B';
   if (n < 1024) return n + ' B';
@@ -195,6 +213,8 @@ const render = () => {
     ? latest.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
     : '—';
   shownEl.textContent = hasAny ? list.length + ' of ' + releases.length : '';
+
+  revealCards();
 };
 
 let debounce = null;
@@ -236,6 +256,50 @@ const readStatic = async () => {
     return [];
   }
 };
+
+/* ---------- motion ---------- */
+
+const pointer = $('cursor');
+if (pointer && window.matchMedia('(pointer: fine)').matches) {
+  let px = window.innerWidth / 2;
+  let py = window.innerHeight / 2;
+  let cx = px;
+  let cy = py;
+  let raf = 0;
+
+  const step = () => {
+    cx += (px - cx) * 0.12;
+    cy += (py - cy) * 0.12;
+    pointer.style.transform = 'translate3d(' + cx + 'px,' + cy + 'px,0)';
+    raf = requestAnimationFrame(step);
+  };
+
+  window.addEventListener('pointermove', (event) => {
+    px = event.clientX;
+    py = event.clientY;
+    document.body.classList.add('pointer');
+    if (!raf) raf = requestAnimationFrame(step);
+  }, { passive: true });
+}
+
+const railBar = $('rail-progress');
+const head = $('site-head');
+let lastY = window.scrollY;
+
+const onScroll = () => {
+  const y = window.scrollY;
+  const height = document.documentElement.scrollHeight - window.innerHeight;
+
+  if (railBar) railBar.style.height = Math.max(0, Math.min(1, height ? y / height : 0)) * 120 + 'px';
+
+  if (head && Math.abs(y - lastY) > 6) {
+    head.classList.toggle('hide', y > lastY && y > 180);
+    lastY = y;
+  }
+};
+
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
 
 const loadReleases = async () => {
   if (STATIC_HOST) return readStatic();

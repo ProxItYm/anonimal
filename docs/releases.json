@@ -9,7 +9,7 @@
     "sha256": "ab93387000aa80689f975bdcab43446b7ba0d93c21480826af41ea73f9771e4e",
     "date": "2026-12-11T22:48:03.603Z",
     "originalName": "Legacy-1.0.0-portable.exe",
-    "downloadName": "Legacy.Chess",
+    "downloadName": "Legacy-1.0.0-portable.exe",
     "logoFile": "d716f0af9d07a159.png",
     "logo": "logos/d716f0af9d07a159.png",
     "download": "https://maximize-knife-tar-ratings.trycloudflare.com/download/1b58e225322fe32c"
@@ -24,9 +24,9 @@
     "sha256": "baf47e8732bf6867afc5b2db56d8a9c52fb2ea329bc2563a5b79ad3e70d6e6f0",
     "date": "2026-12-11T17:39:26.333Z",
     "originalName": "Aether_app_merged.c",
-    "downloadName": "Aether.Src",
+    "downloadName": "Aether_app_merged.c",
     "logo": null,
-    "file": "files/Aether.Src"
+    "file": "files/Aether_app_merged.c"
   },
   {
     "id": "45aceef3fcdbcfac",
@@ -38,10 +38,10 @@
     "sha256": "4e541a8c94fe1a13c9448907273482d08b7158c9a93bda61c269b3fd5b44bbf9",
     "date": "2026-12-09T22:50:14.989Z",
     "originalName": "Potassium-2.7.1-win64.zip",
-    "downloadName": "Potassium.rar",
+    "downloadName": "Potassium-2.7.1-win64.zip",
     "logoFile": "4890373638739c21.png",
     "logo": "logos/4890373638739c21.png",
-    "file": "files/Potassium.rar"
+    "file": "files/Potassium-2.7.1-win64.zip"
   },
   {
     "id": "fb54bb56833e528a",
@@ -53,8 +53,8 @@
     "sha256": "11812b8559df8c4f5fe86f5714406179e81312f40d4f6f621d66bd51add858df",
     "date": "2026-12-07T21:01:18.110Z",
     "originalName": "Screenshot 2026-12-07 202630.png",
-    "downloadName": "Legacy HWID spoofer",
+    "downloadName": "Screenshot 2026-12-07 202630.png",
     "logo": null,
-    "file": "files/Legacy%20HWID%20spoofer"
+    "file": "files/Screenshot%202026-12-07%20202630.png"
   }
 ]

@@ -208,8 +208,7 @@
     ui.version.value = release.version || '';
     ui.cat.value = release.category || 'other';
     ui.description.value = release.description || '';
-    const nameInput = $('download-name');
-    if (nameInput) nameInput.value = release.downloadName || '';
+
     if (ui.file) ui.file.required = false;
 
     ui.publishBtn.textContent = 'Save changes';
@@ -486,7 +485,7 @@
       version: ui.version.value.trim(),
       category: ui.cat.value,
       description: ui.description.value,
-      downloadName: $('download-name') ? $('download-name').value.trim() : '',
+      downloadName: '',
     };
 
     if (state.editingId) {
@@ -501,7 +500,7 @@
         version: ui.version.value.trim(),
         category: ui.cat.value,
         description: ui.description.value,
-        downloadName: $('download-name') ? $('download-name').value.trim() : '',
+        downloadName: '',
         logoFile,
       });
       return;
@@ -512,7 +511,7 @@
     fd.append('version', ui.version.value.trim());
     fd.append('category', ui.cat.value);
     fd.append('description', ui.description.value);
-    fd.append('downloadName', $('download-name') ? $('download-name').value.trim() : '');
+  
     fd.append('logoFile', logoFile);
     fd.append('file', file);
 

@@ -254,7 +254,7 @@ app.use((req, res, next) => {
   if (origin && CORS_ORIGINS.includes(origin)) {
     res.set({
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'content-type, authorization',
       'Access-Control-Max-Age': '600',
       Vary: 'Origin',
@@ -284,9 +284,40 @@ app.use(
 );
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny', index: 'index.html' }));
 
-const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const TOKENS_FILE = path.join(__dirname, 'tokens.json');
+
 const tokens = new Map();
 const tokensByUser = new Map();
+
+// Bearer tokens used to live only in memory, so every restart of the panel
+// silently logged the console out ("unauthorized" on the next save).
+const saveTokens = () => {
+  try {
+    fs.writeFileSync(TOKENS_FILE, JSON.stringify([...tokens.entries()]));
+  } catch { /* ignore */ }
+};
+
+const loadTokens = () => {
+  try {
+    const raw = JSON.parse(fs.readFileSync(TOKENS_FILE, 'utf8'));
+    if (!Array.isArray(raw)) return;
+    for (const [token, record] of raw) {
+      if (!record || record.expiresAt <= Date.now()) continue;
+      tokens.set(token, record);
+      tokensByUser.set(String(record.discordId), token);
+    }
+  } catch { /* no saved tokens */ }
+};
+
+loadTokens();
+
+const dropToken = (value) => {
+  const record = tokens.get(value);
+  tokens.delete(value);
+  if (record) tokensByUser.delete(record.discordId);
+  saveTokens();
+};
 
 const fingerprint = (req) =>
   crypto.createHash('sha256').update(String(req.get('user-agent') || '')).digest('hex');
@@ -303,6 +334,7 @@ const issueToken = (record, req) => {
     expiresAt: Date.now() + TOKEN_TTL_MS,
   });
   tokensByUser.set(String(record.discordId), token);
+  saveTokens();
   return token;
 };
 
@@ -313,13 +345,11 @@ const readToken = (req) => {
   const record = tokens.get(value);
   if (!record) return null;
   if (record.expiresAt <= Date.now()) {
-    tokens.delete(value);
-    tokensByUser.delete(record.discordId);
+    dropToken(value);
     return null;
   }
   if (record.fp !== fingerprint(req)) {
-    tokens.delete(value);
-    tokensByUser.delete(record.discordId);
+    dropToken(value);
     logSecurity('token_fingerprint_mismatch', req, { discordId: record.discordId });
     return null;
   }
@@ -417,10 +447,7 @@ app.post('/api/login', limitLogin, (req, res) => {
 
 app.post('/api/logout', (req, res) => {
   const bearer = readToken(req);
-  if (bearer) {
-    tokens.delete(bearer.token);
-    tokensByUser.delete(bearer.discordId);
-  }
+  if (bearer) dropToken(bearer.token);
   req.session.destroy(() => res.json({ ok: true }));
 });
 
@@ -518,8 +545,9 @@ const finalizeRelease = async ({ req, fields, filePath, originalName, size }) =>
     originalName: sanitize(originalName),
   };
 
-  const wantedName = sanitize(String(fields.downloadName || '').trim());
-  if (wantedName) release.downloadName = wantedName.slice(0, 120);
+  // The download always keeps the uploaded file's real name and extension —
+  // a custom name without one produced files people could not run.
+  release.downloadName = release.originalName;
 
   const logo = String(fields.logo || '').trim().slice(0, 300);
   if (/^(https?:\/\/|\/)/i.test(logo)) release.logo = logo;
@@ -575,9 +603,7 @@ app.patch('/api/releases/:id', requireAuth, upload.single('file'), async (req, r
   if (typeof fields.category === 'string' && fields.category.trim()) release.category = fields.category.trim().slice(0, 40);
   if (typeof fields.description === 'string') release.description = fields.description.slice(0, 4000);
 
-  if (typeof fields.downloadName === 'string' && fields.downloadName.trim()) {
-    release.downloadName = sanitize(fields.downloadName.trim()).slice(0, 120);
-  }
+  release.downloadName = release.originalName;
 
   const logoFile = path.basename(String(fields.logoFile || '').trim());
   if (logoFile && fs.existsSync(path.join(UPLOAD_DIR, 'logos', logoFile))) {
@@ -590,6 +616,7 @@ app.patch('/api/releases/:id', requireAuth, upload.single('file'), async (req, r
 
     release.filename = req.file.filename;
     release.originalName = sanitize(req.file.originalname);
+    release.downloadName = release.originalName;
     release.size = req.file.size;
     release.sha256 = await sha256File(req.file.path);
     release.date = new Date().toISOString();

@@ -24,6 +24,7 @@ const entries = [
   'admin.css',
   'admin.js',
   'api.js',
+  'autorefresh.js',
   'verify.html',
 ];
 
@@ -55,7 +56,8 @@ let index = fs.readFileSync(indexPath, 'utf8');
 index = index
   .replace(/href="style\.css"/g, 'href="style.css?v=' + stamp + '"')
   .replace(/src="logos\.js"/g, 'src="logos.js?v=' + stamp + '"')
-  .replace(/src="app\.js"/g, 'src="app.js?v=' + stamp + '"');
+  .replace(/src="app\.js"/g, 'src="app.js?v=' + stamp + '"')
+  .replace(/src="autorefresh\.js"/g, 'src="autorefresh.js?v=' + stamp + '"');
 
 fs.writeFileSync(indexPath, index);
 
@@ -79,6 +81,11 @@ try {
   if (match) clientId = match[1];
 } catch { /* ignore */ }
 
+fs.writeFileSync(
+  path.join(OUT_DIR, 'version.json'),
+  JSON.stringify({ build: stamp, at: new Date().toISOString() }) + '\n',
+);
+
 const apiScript =
   'window.ANONIMAL_API = ' + JSON.stringify(panelOrigin) + ';\n' +
   'window.ANONIMAL_CLIENT_ID = ' + JSON.stringify(clientId) + ';\n';
@@ -93,8 +100,11 @@ const inline = '<script>' + apiScript.replace(/\n/g, ' ') + '</script>';
 for (const page of ['index.html', 'verify.html']) {
   const pagePath = path.join(OUT_DIR, page);
   if (!fs.existsSync(pagePath)) continue;
-  const html = fs.readFileSync(pagePath, 'utf8');
-  fs.writeFileSync(pagePath, html.replace(/<script src="api\.js"><\/script>/g, inline));
+  let html = fs.readFileSync(pagePath, 'utf8');
+  html = html
+    .replace(/<script src="api\.js"><\/script>/g, inline)
+    .replace(/src="autorefresh\.js"/g, 'src="autorefresh.js?v=' + stamp + '"');
+  fs.writeFileSync(pagePath, html);
 }
 
 const copyDir = (from, to) => {

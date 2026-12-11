@@ -79,11 +79,23 @@ try {
   if (match) clientId = match[1];
 } catch { /* ignore */ }
 
-fs.writeFileSync(
-  path.join(OUT_DIR, 'api.js'),
+const apiScript =
   'window.ANONIMAL_API = ' + JSON.stringify(panelOrigin) + ';\n' +
-    'window.ANONIMAL_CLIENT_ID = ' + JSON.stringify(clientId) + ';\n',
-);
+  'window.ANONIMAL_CLIENT_ID = ' + JSON.stringify(clientId) + ';\n';
+
+fs.writeFileSync(path.join(OUT_DIR, 'api.js'), apiScript);
+
+// api.js is fetched through GitHub Pages, which caches for 10 minutes — long
+// enough for a tunnel restart to strand every visitor on a dead origin. Inline
+// the values into the pages that need them so nothing can serve a stale copy.
+const inline = '<script>' + apiScript.replace(/\n/g, ' ') + '</script>';
+
+for (const page of ['index.html', 'verify.html']) {
+  const pagePath = path.join(OUT_DIR, page);
+  if (!fs.existsSync(pagePath)) continue;
+  const html = fs.readFileSync(pagePath, 'utf8');
+  fs.writeFileSync(pagePath, html.replace(/<script src="api\.js"><\/script>/g, inline));
+}
 
 const copyDir = (from, to) => {
   fs.mkdirSync(to, { recursive: true });

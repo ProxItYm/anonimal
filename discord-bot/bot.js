@@ -563,6 +563,84 @@ client.on('guildCreate', async (guild) => {
   }
 });
 
+/* ---------- auto-update ---------- */
+
+const SYNC_MS = 10 * 60 * 1000;
+const UPDATE_MS = 3 * 60 * 1000;
+const UPDATE_SOURCE =
+  process.env.UPDATE_SOURCE ||
+  'https://raw.githubusercontent.com/ProxItYm/anonimal/main/discord-bot/bot.js';
+
+const intervals = [];
+const every = (fn, ms) => {
+  const timer = setInterval(fn, ms);
+  intervals.push(timer);
+  return timer;
+};
+
+const syncCommandRegistrations = async () => {
+  try {
+    const guilds = [...client.guilds.cache.values()];
+    if (GUILD_ID) await registerInGuild(GUILD_ID, 'configured guild');
+    for (const guild of guilds) {
+      if (GUILD_ID && guild.id === GUILD_ID) continue;
+      await registerInGuild(guild.id, guild.name);
+    }
+    console.log('[bot] command registrations synced (' + guilds.length + ' guild(s))');
+  } catch (error) {
+    console.error('[bot] command sync failed:', error.message);
+  }
+};
+
+const reloadSelf = () => {
+  for (const timer of intervals) clearInterval(timer);
+  intervals.length = 0;
+
+  try { client.removeAllListeners(); } catch { /* ignore */ }
+  try { client.destroy(); } catch { /* ignore */ }
+
+  setTimeout(() => {
+    try {
+      delete require.cache[require.resolve(__filename)];
+      require(__filename);
+    } catch (error) {
+      console.error('[bot] reload failed:', error.message);
+    }
+  }, 750);
+};
+
+let reloading = false;
+
+const checkForUpdate = async () => {
+  if (reloading) return;
+  if (String(process.env.AUTO_UPDATE || 'true').toLowerCase() === 'false') return;
+
+  try {
+    const res = await fetch(UPDATE_SOURCE + '?ts=' + Date.now(), {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return;
+
+    const remote = await res.text();
+    const local = fs.readFileSync(__filename, 'utf8');
+    if (remote.trim() === local.trim()) return;
+
+    try {
+      new (require('vm').Script)(remote);
+    } catch (error) {
+      console.error('[bot] update rejected — syntax error: ' + error.message);
+      return;
+    }
+
+    fs.writeFileSync(__filename + '.previous', local);
+    fs.writeFileSync(__filename, remote);
+
+    reloading = true;
+    console.log('[bot] update applied — reloading');
+    reloadSelf();
+  } catch { /* offline or source unreachable — try again later */ }
+};
+
 /* ---------- prefix commands (Administrator only) ---------- */
 
 const PREFIX = ',';
@@ -807,9 +885,13 @@ const sweepWelcomes = async () => {
 };
 
 client.on('clientReady', () => {
-  setInterval(discoverApi, 5 * 60 * 1000);
-  setInterval(sweepWelcomes, WELCOME_SWEEP_MS);
+  every(discoverApi, 5 * 60 * 1000);
+  every(sweepWelcomes, WELCOME_SWEEP_MS);
+  every(syncCommandRegistrations, SYNC_MS);
+  every(checkForUpdate, UPDATE_MS);
+
   setTimeout(sweepWelcomes, 15000);
+  setTimeout(checkForUpdate, 45000);
 });
 
 /* ---------- staff applications ---------- */

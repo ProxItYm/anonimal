@@ -61,6 +61,21 @@ const discoverApi = async () => {
     if (match && match[1] && !match[1].includes('localhost')) {
       API_URL = match[1].replace(/\/+$/, '');
       console.log('[bot] panel api discovered: ' + API_URL);
+      return;
+    }
+  } catch { /* fall through to the raw file */ }
+
+  // CDN-cached pages can lag behind; raw.githubusercontent is always current.
+  try {
+    const res = await fetch(
+      'https://raw.githubusercontent.com/ProxItYm/anonimal/main/panel-url.txt?ts=' + Date.now(),
+      { signal: AbortSignal.timeout(8000) },
+    );
+    if (!res.ok) return;
+    const text = (await res.text()).trim();
+    if (/^https?:\/\//i.test(text) && !text.includes('localhost')) {
+      API_URL = text.replace(/\/+$/, '');
+      console.log('[bot] panel api discovered (raw): ' + API_URL);
     }
   } catch { /* keep configured value */ }
 };
@@ -112,7 +127,7 @@ const saveState = (state) => {
 
 /* ---------- panel API ---------- */
 
-const api = async (pathname, { method = 'GET', body } = {}) => {
+const apiOnce = async (pathname, { method = 'GET', body } = {}) => {
   const res = await fetch(API_URL + pathname, {
     method,
     headers: {
@@ -133,7 +148,31 @@ const api = async (pathname, { method = 'GET', body } = {}) => {
   return data;
 };
 
+// The panel is reached through a quick tunnel whose hostname changes whenever
+// cloudflared restarts — a stale origin shows up as a plain network failure.
+const isUnreachable = (error) =>
+  error.name === 'TimeoutError' ||
+  /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN/i.test(String(error.message)) ||
+  error.status === 502 ||
+  error.status === 530;
+
+const api = async (pathname, options = {}) => {
+  try {
+    return await apiOnce(pathname, options);
+  } catch (error) {
+    if (!isUnreachable(error)) throw error;
+
+    const before = API_URL;
+    await discoverApi();
+
+    if (API_URL === before) throw error;
+    console.log('[bot] panel origin moved, retrying against ' + API_URL);
+    return apiOnce(pathname, options);
+  }
+};
+
 const errorText = (error) => {
+  if (isUnreachable(error)) return 'The panel is unreachable — its tunnel has probably moved. Try again in a minute.';
   if (error.status === 401) return 'The bot secret does not match the panel. Check BOT_SECRET.';
   if (error.status === 503) return 'The panel has no bot secret configured. Add one to config.json.';
   if (error.name === 'TimeoutError') return 'The panel did not respond. Is it running?';
@@ -768,6 +807,7 @@ const sweepWelcomes = async () => {
 };
 
 client.on('clientReady', () => {
+  setInterval(discoverApi, 5 * 60 * 1000);
   setInterval(sweepWelcomes, WELCOME_SWEEP_MS);
   setTimeout(sweepWelcomes, 15000);
 });

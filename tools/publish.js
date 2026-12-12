@@ -39,6 +39,18 @@ if (!acquire(Date.now() + 30_000)) {
 }
 
 try {
+  // Push a changed bot.js to the host first — the site build is slower and the
+  // two are independent.
+  try {
+    const { spawn } = require('child_process');
+    spawn(process.execPath, [path.join(ROOT, 'tools', 'deploy-bot.js')], {
+      cwd: ROOT,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    }).unref();
+  } catch { /* ignore */ }
+
   execFileSync(process.execPath, [path.join(ROOT, 'tools', 'build-static.js')], { cwd: ROOT, stdio: 'ignore' });
   execFileSync('git', ['add', 'docs'], { cwd: ROOT, stdio: 'ignore' });
 

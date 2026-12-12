@@ -616,7 +616,9 @@ let reloading = false;
 
 const checkForUpdate = async () => {
   if (reloading) return;
-  if (String(process.env.AUTO_UPDATE || 'true').toLowerCase() === 'false') return;
+  // Self-replacing is off: the host re-extracts the deployment image on every
+  // restart, so a rewritten bot.js is lost and the bot restart-loops.
+  if (String(process.env.AUTO_UPDATE || 'false').toLowerCase() !== 'true') return;
 
   try {
     const res = await fetch(UPDATE_SOURCE + '?ts=' + Date.now(), {

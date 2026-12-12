@@ -622,11 +622,15 @@ const checkForUpdate = async () => {
     const res = await fetch(UPDATE_SOURCE + '?ts=' + Date.now(), {
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.log('[bot] update source answered ' + res.status);
+      return;
+    }
 
-    const remote = await res.text();
-    const local = fs.readFileSync(__filename, 'utf8');
+    const remote = (await res.text()).replace(/\r\n/g, '\n');
+    const local = fs.readFileSync(__filename, 'utf8').replace(/\r\n/g, '\n');
     if (remote.trim() === local.trim()) return;
+    console.log('[bot] update found: local ' + local.length + ' -> remote ' + remote.length);
 
     try {
       new (require('vm').Script)(remote);

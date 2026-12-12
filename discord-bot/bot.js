@@ -15,6 +15,9 @@ const {
   StringSelectMenuBuilder,
   ChannelType,
   MessageFlags,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   Partials,
   version: discordVersion,
 } = require('discord.js');
@@ -2225,6 +2228,14 @@ client.on('interactionCreate', async (interaction) => {
                 .setDescription('Staff opened a ticket about your staff application. Talk to them here.')
                 .setFooter({ text: 'Opened by ' + interaction.user.tag })
                 .setTimestamp(),
+            ],
+            components: [
+              new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                  .setCustomId('ticket:close')
+                  .setLabel('Close ticket')
+                  .setStyle(ButtonStyle.Danger),
+              ),
             ],
           })
           .catch(() => {});
